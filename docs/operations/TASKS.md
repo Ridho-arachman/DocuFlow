@@ -76,7 +76,7 @@
 | T-061 | SSRF validation for webhook targets (DNS pinning, private-range block) | P0 | T-060 | Test suite incl. rebinding case passes | TODO |
 | T-062 | Nginx config: TLS, CORS allowlist, X-Correlation-ID, rate limits (values per T-002/T-003) | P0 | T-011, T-002 | 429 + Retry-After observed; correlation ID end-to-end | TODO |
 | T-063 | Admin: tariff management + audit log | P1 | T-022 | Tariff change affects new confirms only; audited | TODO |
-| T-064 | Observability completion: dashboards, symptom alerts, SLI definitions | P0 | T-015 | Grafana dashboards + alerts for latency/errors/queue/DLQ | TODO |
+| T-064 | Observability completion: dashboards, symptom alerts, SLI definitions | P0 | T-015 | Grafana dashboards + alerts for latency/errors/queue/DLQ; **stuck-`DEBITING` job alert (P2) and orphan-debit reconciliation counter** (Lead review note 1/4, ADR 004) | TODO |
 | T-065 | Backup automation (encrypted) + restore drill with evidence | P0 | T-011 | Restore tested; RPO/RTO recorded (per T-004) | TODO |
 | T-066 | CI/CD deploy + documented rollback procedure | P0 | T-016, T-004 | Staging deploy + rollback executed | TODO |
 | T-067 | Security suite: authz matrix, token abuse, secret-leak log scan, container scan | P0 | T-051, T-061 | All pass in CI; checklist signed off | TODO |

@@ -39,6 +39,7 @@ The money path now spans job-service → wallet-service. Required scenarios (fai
 1. Debit succeeds → job reaches `QUEUED`, outbox `JobCreated` published exactly once in effect.
 2. Debit rejected (insufficient) → job `FAILED(INSUFFICIENT_BALANCE)`, **no** ledger row, no refund.
 3. Debit **timeout/unknown** → job retries with same `job_id` key → reconciles via `GET /internal/debits/{job_id}` → ends `QUEUED` or `FAILED`; never double-debited.
+3b. **Crash-restart (Lead note 1):** kill job-service after wallet debit succeeds but before `QUEUED`+outbox write → restart → startup sweep finds the `DEBITING` job → reconciles to `QUEUED` (attach) or refunds; no debit ever exists without a `DEBITING` job record (ordering rule, ARCHITECTURE.md §5).
 4. Debit OK but enqueue path broken → compensating refund executes exactly once (`REFUND` unique per `job_id`).
 5. `job.failed` → refund → webhook event chain; duplicate `job.failed` delivery causes no second refund.
 6. Wallet down during confirm → job stays `DEBITING` (alertable), resolves after wallet recovery; no lost credits.

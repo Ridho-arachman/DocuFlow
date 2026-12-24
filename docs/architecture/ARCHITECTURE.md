@@ -119,11 +119,12 @@ The PRD's invariants (§1.3 zero discrepancy, §6.4 rules) are preserved, reloca
 **Hard invariants (strong, inside wallet_db transaction):** `SELECT wallets FOR UPDATE` → `CHECK balance >= 0` → insert `wallet_ledger` (append-only) → insert outbox event. Ledger unique constraint on `(reference_id, transaction_type)` ⇒ **at most one DEBIT and one REFUND per `job_id`, forever**, regardless of caller behavior.
 
 **Saga koreografis — confirm flow:**
-1. `POST /v1/{platform}/jobs/{job_id}/confirm` (Idempotency-Key from client) → job-service validates state (`UPLOAD_PENDING/UPLOADED → DEBITING`), fetches tariff from wallet.
+1. `POST /v1/{platform}/jobs/{job_id}/confirm` (Idempotency-Key from client) → job-service validates state and **commits the `UPLOADED → DEBITING` transition to job_db BEFORE calling wallet** (mandatory ordering — Lead review note 1). A debit can therefore never exist without a `DEBITING` job record to reconcile against. Tariff is fetched from wallet.
 2. job-service → `wallet POST /internal/v1/debit {user_id, job_id, amount}` (idempotent by `job_id`).
 3. Debit OK → job-service local txn: job `QUEUED` + outbox `JobCreated` → poller publishes → processing consumes.
 4. Debit rejected (insufficient) → job `FAILED(INSUFFICIENT_BALANCE)`, no refund (never charged).
-5. **Debit timeout/unknown** → job-service retries debit with the SAME key (safe), then `GET /internal/debits/{job_id}` to reconcile. If debited but enqueue failed → `POST /internal/refund` (idempotent by `job_id`). Job stays `DEBITING` (visible, alertable) until resolved — a stuck `DEBITING` job is a P2 ops signal.
+5. **Debit timeout/unknown, or crash between steps 2 and 3** → job-service retries debit with the SAME key (safe), then `GET /internal/debits/{job_id}` to reconcile: debited ⇒ finish to `QUEUED` + outbox; if the job can never proceed ⇒ `POST /internal/refund` (idempotent by `job_id`). **On startup, job-service sweeps `DEBITING` jobs older than the reconciliation window and resolves each the same way** (attach-or-refund). Job stays `DEBITING` (visible, alertable) until resolved — a stuck `DEBITING` job is a P2 ops signal (T-064).
+6. Gate: no debit/refund code ships before T-021 settles the partitioned-ledger dedup mechanism (DATABASE.md §3.4) — Lead review note 2.
 
 **Refund on permanent failure:** `job.failed` event → wallet refund (idempotent by `job_id`) → new `REFUND` ledger row. Never mutates the debit (PRD §6.4 kept).
 
