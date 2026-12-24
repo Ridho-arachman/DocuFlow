@@ -4,6 +4,7 @@
 # Requires the backend Cargo workspace (TASKS.md T-010) to exist before building;
 # in the compose file these services are gated behind the `apps` profile.
 
+# RUST_VERSION pinned/locked at Lead architecture review (2026-12-24). Bump deliberately.
 ARG RUST_VERSION=1.85-slim-bookworm
 ARG RUNTIME_VERSION=bookworm-slim
 
