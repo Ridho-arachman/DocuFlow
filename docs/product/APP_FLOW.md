@@ -72,7 +72,7 @@ Cancellation: allowed before processing starts (`CANCELLED`); refund rule for ca
 | Permanent job failure | `REFUND` (+cost), new row — never deletes the debit |
 | Top-up | `TOPUP` (+amount) |
 - Tariffs: IMG_TO_WEBP/IMG_RESIZE = 1, PDF_COMPRESS = 3, PDF_MERGE = 5 credits (admin-adjustable).
-- Full rules & abuse limits: [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md).
+- Full rules & abuse limits: [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md).
 
 ## 7. Error & Recovery Flows (user-visible)
 
@@ -85,7 +85,7 @@ Cancellation: allowed before processing starts (`CANCELLED`); refund rule for ca
 | Wallet/DB unavailable | Global degraded banner; actions disabled; no partial state shown |
 | Duplicate confirm (network retry) | Idempotency replay ⇒ same success UI, no double charge |
 
-Full taxonomy & retry semantics: [ERROR_STATES.md](../../ERROR_STATES.md).
+Full taxonomy & retry semantics: [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md).
 
 ## 8. History & Ledger
 
@@ -106,4 +106,4 @@ Full taxonomy & retry semantics: [ERROR_STATES.md](../../ERROR_STATES.md).
 
 ## 11. Related Documents
 
-[PRD.md](PRD.md) · [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) · [RESPONSIVE.md](../../docs/engineering/RESPONSIVE.md) · [ERROR_STATES.md](../../ERROR_STATES.md) · [API.md](../../docs/architecture/API.md) · [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md)
+[PRD.md](PRD.md) · [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) · [RESPONSIVE.md](../../docs/engineering/RESPONSIVE.md) · [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md) · [API.md](../../docs/architecture/API.md) · [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md)

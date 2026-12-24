@@ -78,7 +78,7 @@ Resources are returned directly (no envelope) for simplicity:
   }
 }
 ```
-- `code`: stable, machine-readable, SCREAMING_SNAKE_CASE. Catalog lives in [ERROR_STATES.md](../../ERROR_STATES.md).
+- `code`: stable, machine-readable, SCREAMING_SNAKE_CASE. Catalog lives in [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md).
 - `message`: human-readable, never leaks internals/stack traces/SQL.
 - `details`: optional; for `422` validation errors, one entry per field.
 
@@ -136,8 +136,8 @@ GET /v1/web/ledger?limit=50&cursor=<opaque>
 2. Removing/renaming fields, changing types, changing semantics ⇒ new version (`/v2`) + migration guide.
 3. Error `code` values are part of the public contract; never reuse a code with different meaning.
 4. Mobile compact payloads (`/v1/mobile/*`) may omit fields but must never change field meanings.
-5. OpenAPI spec generated/maintained from handlers; CI fails if spec drifts — **[Recommendation]** (tool choice in [TRD.md](TRD.md)).
+5. OpenAPI spec generated/maintained from handlers; CI fails if spec drifts — **[Recommendation]** (tool choice in [TRD.md](TRD.md).
 
 ## 10. Related Documents
 
-[ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [ERROR_STATES.md](../../ERROR_STATES.md) · [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md) · [DATABASE.md](DATABASE.md) · [TESTING.md](../../docs/engineering/TESTING.md)
+[ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md) · [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md) · [DATABASE.md](DATABASE.md) · [TESTING.md](../../docs/engineering/TESTING.md)

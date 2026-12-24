@@ -1,6 +1,6 @@
 # IMPLEMENTATION_PLAN.md — DocuFlow Phased Roadmap
 
-> Phases follow the PRD §7 six-week MVP roadmap plus Phase 2/3/growth. Sequencing respects architectural dependencies. Task IDs map 1:1 to [TASKS.md](../../TASKS.md). No phase may be marked complete without its acceptance criteria and tests passing.
+> Phases follow the PRD §7 six-week MVP roadmap plus Phase 2/3/growth. Sequencing respects architectural dependencies. Task IDs map 1:1 to [TASKS.md](TASKS.md). No phase may be marked complete without its acceptance criteria and tests passing.
 
 ## Phase 0 — Prerequisites (blocking decisions)
 
@@ -70,7 +70,7 @@ Decide before/in parallel with Week 1 (PRD §9 open items that block implementat
 
 **Objective:** production readiness gates (PRD §6.2).
 **Deliverables:**
-- Webhook signing/delivery + SSRF validation; rate limiting at Nginx (per-platform limits); secrets handling per [ENV.md](../../ENV.md).
+- Webhook signing/delivery + SSRF validation; rate limiting at Nginx (per-platform limits); secrets handling per [ENV.md](../../docs/engineering/ENV.md).
 - Observability: correlation ID end-to-end, metrics, traces, dashboards, alerts, health checks.
 - Backup/restore test with evidence; runbooks; CI/CD deploy + documented rollback; load test establishing baselines.
 
@@ -115,7 +115,7 @@ Redis mandatory evaluation, CDN for public assets, read replicas, autoscaling, K
 6. Private file access verified; temp files follow retention policy.
 7. Architecture-affecting changes recorded as ADRs.
 
-Plus: task marked DONE in [TASKS.md](../../TASKS.md) with evidence link, CHANGELOG entry added, CI green.
+Plus: task marked DONE in [TASKS.md](TASKS.md) with evidence link, CHANGELOG entry added, CI green.
 
 ## Technical Risk Register (top items)
 
@@ -130,4 +130,4 @@ Plus: task marked DONE in [TASKS.md](../../TASKS.md) with evidence link, CHANGEL
 
 ## Related Documents
 
-[PRD.md](../../docs/product/PRD.md) · [TASKS.md](../../TASKS.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [TESTING.md](../../docs/engineering/TESTING.md) · [DATABASE.md](../../docs/architecture/DATABASE.md)
+[PRD.md](../../docs/product/PRD.md) · [TASKS.md](TASKS.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [TESTING.md](../../docs/engineering/TESTING.md) · [DATABASE.md](../../docs/architecture/DATABASE.md)

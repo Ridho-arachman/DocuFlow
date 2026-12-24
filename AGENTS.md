@@ -9,7 +9,7 @@ DocuFlow is a prepaid-credit (pay-as-you-go) SaaS for asynchronous document & me
 - **Stack:** Rust (Axum, SQLx, Tokio, AWS SDK/S3, OpenTelemetry) · PostgreSQL 16 · RabbitMQ · MinIO · Redis (optional/conditional) · Nginx · Prometheus/Grafana/Jaeger · React+TypeScript+Tailwind.
 - **Architecture:** Modular Monolith (Hexagonal / Ports & Adapters); API and worker are separate processes from one codebase and one database — not microservices.
 - **Core invariants:** zero double-spending, balance never negative, immutable append-only ledger, refunds as compensating ledger rows, at-least-once messaging with idempotent consumers.
-- **Current status:** documentation/knowledge-base phase. **No application code exists yet.** Implementation starts at [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) Phase 1 (tasks in [TASKS.md](TASKS.md)).
+- **Current status:** documentation/knowledge-base phase. **No application code exists yet.** Implementation starts at [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) Phase 1 (tasks in [TASKS.md](docs/operations/TASKS.md).
 
 ## 2. Source-of-Truth Hierarchy
 
@@ -31,30 +31,30 @@ Load **only** the documents relevant to your task. Do not read the whole knowled
 
 | Task type | Read (in order) |
 |---|---|
-| Any task | this file + [TASKS.md](TASKS.md) (find your task ID) |
+| Any task | this file + [TASKS.md](docs/operations/TASKS.md) (find your task ID) |
 | Backend feature (general) | [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md), [TRD.md](docs/architecture/TRD.md), [CODE_STYLE.md](docs/engineering/CODE_STYLE.md) |
 | Database / migration change | [DATABASE.md](docs/architecture/DATABASE.md), [SECURITY.md](docs/engineering/SECURITY.md), [TESTING.md](docs/engineering/TESTING.md) |
-| API endpoint change | [API.md](docs/architecture/API.md), [SECURITY.md](docs/engineering/SECURITY.md), [TESTING.md](docs/engineering/TESTING.md), [ERROR_STATES.md](ERROR_STATES.md) |
+| API endpoint change | [API.md](docs/architecture/API.md), [SECURITY.md](docs/engineering/SECURITY.md), [TESTING.md](docs/engineering/TESTING.md), [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) |
 | UI / frontend change | [DESIGN_SYSTEM.md](docs/product/DESIGN_SYSTEM.md), [APP_FLOW.md](docs/product/APP_FLOW.md), [RESPONSIVE.md](docs/engineering/RESPONSIVE.md) |
-| File upload / processing / worker | [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) §6–9, [DATABASE.md](docs/architecture/DATABASE.md) §3.7–3.8, [PERFORMANCE.md](docs/engineering/PERFORMANCE.md), [ERROR_STATES.md](ERROR_STATES.md) |
-| Credit / wallet / ledger / top-up | [PRD.md](docs/product/PRD.md) §4.1/§6.4, [DATABASE.md](docs/architecture/DATABASE.md) §3.3–3.6, [API.md](docs/architecture/API.md), [SECURITY.md](docs/engineering/SECURITY.md), [COST_AND_RATE_LIMITS.md](COST_AND_RATE_LIMITS.md) |
+| File upload / processing / worker | [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) §6–9, [DATABASE.md](docs/architecture/DATABASE.md) §3.7–3.8, [PERFORMANCE.md](docs/engineering/PERFORMANCE.md), [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) |
+| Credit / wallet / ledger / top-up | [PRD.md](docs/product/PRD.md) §4.1/§6.4, [DATABASE.md](docs/architecture/DATABASE.md) §3.3–3.6, [API.md](docs/architecture/API.md), [SECURITY.md](docs/engineering/SECURITY.md), [COST_AND_RATE_LIMITS.md](docs/operations/COST_AND_RATE_LIMITS.md) |
 | Auth / session / RBAC | [SECURITY.md](docs/engineering/SECURITY.md), [DATABASE.md](docs/architecture/DATABASE.md) §3.1–3.2, [APP_FLOW.md](docs/product/APP_FLOW.md) §2 |
-| Webhooks / SSE / real-time | [API.md](docs/architecture/API.md) §8, [SECURITY.md](docs/engineering/SECURITY.md) §7, [ERROR_STATES.md](ERROR_STATES.md) |
-| Infra / deploy / env / secrets | [ENV.md](ENV.md), [TRD.md](docs/architecture/TRD.md) §5–8, [SECURITY.md](docs/engineering/SECURITY.md) §9 |
+| Webhooks / SSE / real-time | [API.md](docs/architecture/API.md) §8, [SECURITY.md](docs/engineering/SECURITY.md) §7, [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) |
+| Infra / deploy / env / secrets | [ENV.md](docs/engineering/ENV.md), [TRD.md](docs/architecture/TRD.md) §5–8, [SECURITY.md](docs/engineering/SECURITY.md) §9 |
 | Testing / CI | [TESTING.md](docs/engineering/TESTING.md), [CODE_STYLE.md](docs/engineering/CODE_STYLE.md) §7 |
-| Performance work | [PERFORMANCE.md](docs/engineering/PERFORMANCE.md), [COST_AND_RATE_LIMITS.md](COST_AND_RATE_LIMITS.md) |
-| AI-related request | [PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md), [AI_EVALUATION_AND_BENCHMARKS.md](AI_EVALUATION_AND_BENCHMARKS.md), [MEMORY_AND_CONTEXT.md](MEMORY_AND_CONTEXT.md) — all currently `NOT_APPLICABLE`; refuse unapproved AI features |
+| Performance work | [PERFORMANCE.md](docs/engineering/PERFORMANCE.md), [COST_AND_RATE_LIMITS.md](docs/operations/COST_AND_RATE_LIMITS.md) |
+| AI-related request | [PROMPT_ENGINEERING.md](docs/ai/PROMPT_ENGINEERING.md), [AI_EVALUATION_AND_BENCHMARKS.md](docs/ai/AI_EVALUATION_AND_BENCHMARKS.md), [MEMORY_AND_CONTEXT.md](docs/ai/MEMORY_AND_CONTEXT.md) — all currently `NOT_APPLICABLE`; refuse unapproved AI features |
 
-Full directory: [PRD.md](docs/product/PRD.md) · [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) · [TRD.md](docs/architecture/TRD.md) · [DATABASE.md](docs/architecture/DATABASE.md) · [API.md](docs/architecture/API.md) · [SECURITY.md](docs/engineering/SECURITY.md) · [CODE_STYLE.md](docs/engineering/CODE_STYLE.md) · [DESIGN_SYSTEM.md](docs/product/DESIGN_SYSTEM.md) · [APP_FLOW.md](docs/product/APP_FLOW.md) · [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) · [TESTING.md](docs/engineering/TESTING.md) · [RESPONSIVE.md](docs/engineering/RESPONSIVE.md) · [PERFORMANCE.md](docs/engineering/PERFORMANCE.md) · [ERROR_STATES.md](ERROR_STATES.md) · [COST_AND_RATE_LIMITS.md](COST_AND_RATE_LIMITS.md) · [ENV.md](ENV.md) · [CHANGELOG.md](CHANGELOG.md) · [TASKS.md](TASKS.md)
+Full directory: [PRD.md](docs/product/PRD.md) · [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) · [TRD.md](docs/architecture/TRD.md) · [DATABASE.md](docs/architecture/DATABASE.md) · [API.md](docs/architecture/API.md) · [SECURITY.md](docs/engineering/SECURITY.md) · [CODE_STYLE.md](docs/engineering/CODE_STYLE.md) · [DESIGN_SYSTEM.md](docs/product/DESIGN_SYSTEM.md) · [APP_FLOW.md](docs/product/APP_FLOW.md) · [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) · [TESTING.md](docs/engineering/TESTING.md) · [RESPONSIVE.md](docs/engineering/RESPONSIVE.md) · [PERFORMANCE.md](docs/engineering/PERFORMANCE.md) · [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) · [COST_AND_RATE_LIMITS.md](docs/operations/COST_AND_RATE_LIMITS.md) · [ENV.md](docs/engineering/ENV.md) · [CHANGELOG.md](docs/operations/CHANGELOG.md) · [TASKS.md](docs/operations/TASKS.md)
 
 ## 4. Task Execution Workflow
 
-1. **Orient:** find the task in [TASKS.md](TASKS.md); check its Dependencies are DONE; read only the docs its task type requires (§3).
+1. **Orient:** find the task in [TASKS.md](docs/operations/TASKS.md); check its Dependencies are DONE; read only the docs its task type requires (§3).
 2. **Clarify TBDs:** if the task needs a `TBD` value (limits, TTLs, rates), either use the blocking decision task's outcome or stop and ask — do not guess financial/security values.
 3. **Plan minimally:** smallest change that satisfies the acceptance criteria; identify every file/test/doc it touches.
 4. **Implement** following [CODE_STYLE.md](docs/engineering/CODE_STYLE.md) and layer rules in [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) §3.
 5. **Test** per [TESTING.md](docs/engineering/TESTING.md): financial/auth/file-handling code requires tests in the same change. Run fmt/lint/test locally before committing.
-6. **Update docs:** if behavior/config/schema changed, update the owning doc + [API.md](docs/architecture/API.md)/[DATABASE.md](docs/architecture/DATABASE.md)/[ENV.md](ENV.md) as relevant; add [CHANGELOG.md](CHANGELOG.md) entry under Unreleased referencing the task ID.
+6. **Update docs:** if behavior/config/schema changed, update the owning doc + [API.md](docs/architecture/API.md)/[DATABASE.md](docs/architecture/DATABASE.md)/[ENV.md](docs/engineering/ENV.md) as relevant; add [CHANGELOG.md](docs/operations/CHANGELOG.md) entry under Unreleased referencing the task ID.
 7. **Record status:** set the task `IN_PROGRESS` while working, `DONE` only with evidence (code + passing tests), or `BLOCKED` with a reason.
 8. **ADR:** architecture-affecting decisions get `docs/adr/NNN-title.md` (PRD §8 item 7).
 
@@ -63,10 +63,10 @@ Full directory: [PRD.md](docs/product/PRD.md) · [ARCHITECTURE.md](docs/architec
 - Layer direction: `domain` ← `application` ← `adapters`/`apps`; domain has zero infrastructure imports.
 - No business logic in HTTP handlers, SQL adapters, or queue consumers — use cases only.
 - SQLx prepared statements only; no string-built SQL.
-- Errors: typed enums → single mapping point to API codes in [ERROR_STATES.md](ERROR_STATES.md); no `unwrap()` on request/message paths.
+- Errors: typed enums → single mapping point to API codes in [ERROR_STATES.md](docs/engineering/ERROR_STATES.md); no `unwrap()` on request/message paths.
 - Logs/metrics/traces: include correlation ID; **never** log tokens, passwords, presigned URLs, webhook secrets, or file content.
 - No new dependency or infrastructure service without justification (PR/ADR).
-- Config values (limits, TTLs, retries) come from env config per [ENV.md](ENV.md), not hardcoded.
+- Config values (limits, TTLs, retries) come from env config per [ENV.md](docs/engineering/ENV.md), not hardcoded.
 
 ## 6. Architecture Restrictions
 
@@ -124,7 +124,7 @@ Full directory: [PRD.md](docs/product/PRD.md) · [ARCHITECTURE.md](docs/architec
 
 ## 13. Definition of Done (per task)
 
-A task is DONE only when all hold (project-level DoD: [PRD.md](docs/product/PRD.md) §8, [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md)):
+A task is DONE only when all hold (project-level DoD: [PRD.md](docs/product/PRD.md) §8, [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md):
 
 1. Acceptance criteria from TASKS.md met; input validation covered.
 2. Success, failure, timeout, retry, and duplicate paths tested per risk.

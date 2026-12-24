@@ -51,7 +51,7 @@ Explicitly **not used** at MVP (PRD §6.3): Kafka, gRPC, CDC, Schema Registry, C
 | PDF | `lopdf` — PRD-named; Ghostscript only if `lopdf` compression quality is insufficient (PRD lists "lopdf / Ghostscript"; decision after Week 3 spike) |
 | Tracing/metrics | `tracing`, `tracing-subscriber`, `opentelemetry`, `metrics-exporter-prometheus` |
 | Errors | `thiserror` (libs), `anyhow` (binaries) |
-| Config | `config` + env vars per [ENV.md](../../ENV.md) |
+| Config | `config` + env vars per [ENV.md](../../docs/engineering/ENV.md) |
 | HTTP client (webhooks) | `reqwest` |
 | UUID/time | `uuid` (v4), `chrono` or `time` — pick one, workspace-wide |
 
@@ -113,4 +113,4 @@ Mirrors [ARCHITECTURE.md](ARCHITECTURE.md) §2: crates `domain`, `application`, 
 
 ## 10. Related Documents
 
-[ARCHITECTURE.md](ARCHITECTURE.md) · [ENV.md](../../ENV.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [PERFORMANCE.md](../../docs/engineering/PERFORMANCE.md) · [IMPLEMENTATION_PLAN.md](../../docs/operations/IMPLEMENTATION_PLAN.md)
+[ARCHITECTURE.md](ARCHITECTURE.md) · [ENV.md](../../docs/engineering/ENV.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [PERFORMANCE.md](../../docs/engineering/PERFORMANCE.md) · [IMPLEMENTATION_PLAN.md](../../docs/operations/IMPLEMENTATION_PLAN.md)

@@ -107,7 +107,7 @@ Every component implements: `default, hover, focus-visible, active, disabled, lo
 - Semantic HTML: landmarks, one `h1` per page, labeled inputs, table `caption`/`scope`.
 - Live regions: SSE job status updates announced via `aria-live="polite"`; progress bars use `role="progressbar"` with `aria-valuenow`.
 - Respect `prefers-reduced-motion`: disable non-essential animation.
-- Touch targets ≥ 44×44px (see [RESPONSIVE.md](../../docs/engineering/RESPONSIVE.md)).
+- Touch targets ≥ 44×44px (see [RESPONSIVE.md](../../docs/engineering/RESPONSIVE.md).
 
 ## 10. Dark / Light Mode
 

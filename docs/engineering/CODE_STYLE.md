@@ -34,7 +34,7 @@
 - `apps/`: wiring + transport handlers only.
 
 ### Error handling
-- Domain/application errors are typed enums mapped to API codes in one place (adapter/handler layer). Error catalog: [ERROR_STATES.md](../../ERROR_STATES.md).
+- Domain/application errors are typed enums mapped to API codes in one place (adapter/handler layer). Error catalog: [ERROR_STATES.md](ERROR_STATES.md).
 - Libraries return `Result`; composition roots decide process exit/retry. No `panic!` for expected conditions.
 
 ### Logging
@@ -61,7 +61,7 @@
 
 - Public functions/ports: doc comment with purpose + invariants when non-obvious.
 - Architectural changes ⇒ ADR in `docs/adr/` (NNN-title.md) — PRD §8 item 7.
-- User-visible/agent-visible behavior changes ⇒ update the owning doc (see [AGENTS.md](../../AGENTS.md) doc-ownership map) and add a [CHANGELOG.md](../../CHANGELOG.md) entry.
+- User-visible/agent-visible behavior changes ⇒ update the owning doc (see [AGENTS.md](../../AGENTS.md) doc-ownership map) and add a [CHANGELOG.md](../../docs/operations/CHANGELOG.md) entry.
 
 ## 6. Dependency Management
 
@@ -83,11 +83,11 @@ Blocking conditions:
 
 1. Read [AGENTS.md](../../AGENTS.md) first; load only the docs relevant to the task (loading guide there).
 2. Match surrounding style; do not reformat untouched code.
-3. Do not mark tasks DONE in [TASKS.md](../../TASKS.md) or write CHANGELOG "Released" entries without implementation evidence (tests passing, code present).
+3. Do not mark tasks DONE in [TASKS.md](../../docs/operations/TASKS.md) or write CHANGELOG "Released" entries without implementation evidence (tests passing, code present).
 4. Do not invent product features, tariffs, or limits; use PRD values or mark `TBD`.
 5. Financial, auth, and file-handling code requires tests in the same change.
 6. When the PRD and this file disagree, the PRD wins — and the disagreement must be reported, not silently resolved.
 
 ## 9. Related Documents
 
-[AGENTS.md](../../AGENTS.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [TESTING.md](TESTING.md) · [ERROR_STATES.md](../../ERROR_STATES.md)
+[AGENTS.md](../../AGENTS.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [TESTING.md](TESTING.md) · [ERROR_STATES.md](ERROR_STATES.md)

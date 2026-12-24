@@ -59,7 +59,7 @@ Hard rules:
 4. `apps/api` and `apps/worker` are thin composition roots: they wire adapters into application use cases and start servers/consumers. Business logic never lives here.
 5. The worker calls wallet/ledger changes **through the same application use cases** as the API — never by writing SQL directly.
 
-**[Recommendation]** Enforce with `cargo deny` / layer checks in CI; a PR that makes `domain` depend on an infrastructure crate must be rejected in review (see [CODE_STYLE.md](../../docs/engineering/CODE_STYLE.md)).
+**[Recommendation]** Enforce with `cargo deny` / layer checks in CI; a PR that makes `domain` depend on an infrastructure crate must be rejected in review (see [CODE_STYLE.md](../../docs/engineering/CODE_STYLE.md).
 
 ## 4. Domain Modules
 
@@ -152,7 +152,7 @@ Client → Nginx → API handler → application use case → adapters (PostgreS
 - **Graceful degradation:** non-critical features (webhook delivery, SSE fan-out, optional cache) must never take down wallet/job APIs.
 - **DLQ:** after 3 failed processing attempts, message goes to Dead Letter Queue and `JobFailed` is emitted; admin inspects DLQ; replay must be idempotency-safe (PRD §6.2).
 - Failure codes on jobs are coarse (`failure_code`); no sensitive detail in DB or logs.
-- Full taxonomy: [ERROR_STATES.md](../../ERROR_STATES.md).
+- Full taxonomy: [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md).
 
 ## 10. Observability
 
@@ -171,4 +171,4 @@ Client → Nginx → API handler → application use case → adapters (PostgreS
 
 ## 12. Related Documents
 
-[PRD.md](../../docs/product/PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TRD.md](TRD.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [PERFORMANCE.md](../../docs/engineering/PERFORMANCE.md) · [ERROR_STATES.md](../../ERROR_STATES.md) · [IMPLEMENTATION_PLAN.md](../../docs/operations/IMPLEMENTATION_PLAN.md)
+[PRD.md](../../docs/product/PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TRD.md](TRD.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [PERFORMANCE.md](../../docs/engineering/PERFORMANCE.md) · [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md) · [IMPLEMENTATION_PLAN.md](../../docs/operations/IMPLEMENTATION_PLAN.md)

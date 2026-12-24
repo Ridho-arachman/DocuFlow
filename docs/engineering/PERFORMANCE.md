@@ -75,4 +75,4 @@ See [TESTING.md](TESTING.md) §8. Required campaigns:
 
 ## 10. Related Documents
 
-[PRD.md](../../docs/product/PRD.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [TESTING.md](TESTING.md) · [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md)
+[PRD.md](../../docs/product/PRD.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [TESTING.md](TESTING.md) · [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md)

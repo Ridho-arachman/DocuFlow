@@ -1,11 +1,11 @@
 # COST_AND_RATE_LIMITS.md — Credit Economics, Quotas & Limits
 
-> Financial business rules are fixed by [PRD.md](docs/product/PRD.md) §4.1, §6 and must not be altered here. Limit **values** not given by the PRD are `TBD` (PRD §9) — this file is where they get recorded once decided.
+> Financial business rules are fixed by [PRD.md](../../docs/product/PRD.md) §4.1, §6 and must not be altered here. Limit **values** not given by the PRD are `TBD` (PRD §9) — this file is where they get recorded once decided.
 
 ## 1. Credit Model (confirmed)
 
 - Prepaid, pay-as-you-pay credits; users buy credit packages (top-up) and spend them per operation.
-- 1 credit is the smallest indivisible unit (`BIGINT` in DB; no fractions — [DATABASE.md](docs/architecture/DATABASE.md) §1).
+- 1 credit is the smallest indivisible unit (`BIGINT` in DB; no fractions — [DATABASE.md](../../docs/architecture/DATABASE.md) §1).
 - Wallet balance can never go negative (`CHECK balance >= 0`).
 
 ## 2. Credit Consumption Rules (confirmed tariff, PRD §4.1)
@@ -22,7 +22,7 @@ Rules:
 - **Debit timing:** at `jobs/confirm`, atomically with job status + outbox insert (PRD §6.4 MVP recommendation).
 - **Refund:** permanent job failure ⇒ refund as a NEW `REFUND` ledger row; the original `DEBIT` is never deleted or mutated. Exactly one refund per `job_id`.
 - Retries (worker, outbox, DLQ replay) never create additional debit/refund effects.
-- Cancellation refund policy: **TBD** (see [APP_FLOW.md](docs/product/APP_FLOW.md) §5).
+- Cancellation refund policy: **TBD** (see [APP_FLOW.md](../../docs/product/APP_FLOW.md) §5).
 - `PDF_MERGE` bills per merge job (5 credits), regardless of input file count — input-count-based pricing is NOT in the PRD; do not invent it.
 
 ## 3. Usage Quotas & Resource Limits
@@ -51,8 +51,8 @@ Until decided, implement these as **configuration values with safe defaults**, n
 | Generous | status reads, SSE connect | per-user (values TBD) |
 | Platform-differentiated | web / desktop / mobile | mobile tighter on payload-heavy routes (values TBD) |
 
-- Response: `429` + `Retry-After` ([API.md](docs/architecture/API.md) §8).
-- Redis-outage fallback policy: **TBD/decision needed** — recommendation: fail-open for standard reads, fail-closed for auth and financial mutations ([SECURITY.md](docs/engineering/SECURITY.md) §8).
+- Response: `429` + `Retry-After` ([API.md](../../docs/architecture/API.md) §8).
+- Redis-outage fallback policy: **TBD/decision needed** — recommendation: fail-open for standard reads, fail-closed for auth and financial mutations ([SECURITY.md](../../docs/engineering/SECURITY.md) §8).
 
 ## 5. Abuse Prevention
 
@@ -60,7 +60,7 @@ Until decided, implement these as **configuration values with safe defaults**, n
 - Idempotency prevents replay-driven double charges AND double refunds.
 - Magic-byte + size validation blocks junk/costless-abuse uploads (limits TBD).
 - Worker concurrency + prefetch caps prevent self-inflicted queue flooding; per-user in-flight job cap: **TBD** (recommend starting with a per-user concurrent-job limit once abuse patterns are observable — do not add before evidence).
-- Webhook targets SSRF-validated ([SECURITY.md](docs/engineering/SECURITY.md) §7).
+- Webhook targets SSRF-validated ([SECURITY.md](../../docs/engineering/SECURITY.md) §7).
 
 ## 6. Processing Cost Model (operational)
 
@@ -85,4 +85,4 @@ Unit-economics question for later (not MVP): credits-per-currency-unit pricing v
 
 ## 8. Related Documents
 
-[PRD.md](docs/product/PRD.md) · [DATABASE.md](docs/architecture/DATABASE.md) · [API.md](docs/architecture/API.md) · [SECURITY.md](docs/engineering/SECURITY.md) · [PERFORMANCE.md](docs/engineering/PERFORMANCE.md) · [ERROR_STATES.md](ERROR_STATES.md)
+[PRD.md](../../docs/product/PRD.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [API.md](../../docs/architecture/API.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [PERFORMANCE.md](../../docs/engineering/PERFORMANCE.md) · [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md)

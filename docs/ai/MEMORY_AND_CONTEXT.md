@@ -2,14 +2,14 @@
 
 ## Applicability: NOT APPLICABLE (current scope)
 
-DocuFlow has **no persistent AI context, no conversational state, and no agent memory**. [PRD.md](docs/product/PRD.md) defines stateless request/response + async job processing. The only "memory" in the system is ordinary application state:
+DocuFlow has **no persistent AI context, no conversational state, and no agent memory**. [PRD.md](../../docs/product/PRD.md) defines stateless request/response + async job processing. The only "memory" in the system is ordinary application state:
 
 | State type | Where it lives | Doc |
 |---|---|---|
-| Financial state | PostgreSQL (`wallets`, `wallet_ledger`) | [DATABASE.md](docs/architecture/DATABASE.md) |
-| Job lifecycle state | PostgreSQL (`jobs`) + RabbitMQ messages | [DATABASE.md](docs/architecture/DATABASE.md) §3.7, [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) §6 |
-| Client session state | refresh tokens (DB) + client storage per platform | [SECURITY.md](docs/engineering/SECURITY.md) §3 |
-| Live progress | SSE streams (ephemeral), polling fallback | [API.md](docs/architecture/API.md) §8 |
+| Financial state | PostgreSQL (`wallets`, `wallet_ledger`) | [DATABASE.md](../../docs/architecture/DATABASE.md) |
+| Job lifecycle state | PostgreSQL (`jobs`) + RabbitMQ messages | [DATABASE.md](../../docs/architecture/DATABASE.md) §3.7, [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) §6 |
+| Client session state | refresh tokens (DB) + client storage per platform | [SECURITY.md](../../docs/engineering/SECURITY.md) §3 |
+| Live progress | SSE streams (ephemeral), polling fallback | [API.md](../../docs/architecture/API.md) §8 |
 
 ## Rules for agents
 
@@ -27,4 +27,4 @@ If a future PRD revision adds AI features requiring user context (e.g., "remembe
 
 ## Related Documents
 
-[PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) · [AI_EVALUATION_AND_BENCHMARKS.md](AI_EVALUATION_AND_BENCHMARKS.md) · [PRD.md](docs/product/PRD.md)
+[PROMPT_ENGINEERING.md](PROMPT_ENGINEERING.md) · [AI_EVALUATION_AND_BENCHMARKS.md](AI_EVALUATION_AND_BENCHMARKS.md) · [PRD.md](../../docs/product/PRD.md)

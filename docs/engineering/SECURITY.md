@@ -8,7 +8,7 @@
 - **Tokens:** JWT access token (short-lived) + refresh token with **rotation** (PRD). Access TTL / refresh TTL: **TBD** — **[Recommendation]** access 15 min, refresh 30 days with rotation and revocation on reuse.
 - Refresh tokens stored **hashed** (`refresh_tokens.token_hash`, UNIQUE). Rotation: each refresh invalidates the old token and issues a new one; **reuse of a rotated token revokes the whole token family for that user+platform** (reuse detection — **[Recommendation]**).
 - Registration: email unique; password policy: **[TBD]** — minimum length/complexity rules must be decided before Week 1 auth implementation.
-- Login/register are rate-limited (brute-force protection) — limits TBD, see [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md).
+- Login/register are rate-limited (brute-force protection) — limits TBD, see [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md).
 
 ## 2. Authorization & RBAC
 
@@ -68,13 +68,13 @@
 ## 8. Rate Limiting & Abuse Prevention
 
 - Nginx edge: token bucket (Redis-backed) with **different limits per platform** and per endpoint class (PRD §3.3). Auth endpoints get the strictest limits.
-- Numbers: **TBD** — see [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md).
+- Numbers: **TBD** — see [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md).
 - Redis outage fallback behavior must not lock everyone out nor disable limits silently — define fallback (e.g., fail-open for non-auth, fail-closed for auth) — **[Recommendation]**, decision needed with Redis adoption (PRD §9).
 
 ## 9. Secrets Management
 
 - No secrets in the repo, code, logs, metrics, traces, or error responses (PRD §6.2, §8 item 4).
-- `.env` files are git-ignored; production secrets via environment/secret manager — mechanism **TBD** with deployment target (PRD §9). Variable catalog: [ENV.md](../../ENV.md).
+- `.env` files are git-ignored; production secrets via environment/secret manager — mechanism **TBD** with deployment target (PRD §9). Variable catalog: [ENV.md](ENV.md).
 - Argon2id hashes, refresh token hashes, presigned URLs, webhook secrets, JWTs: never logged.
 - Dependency + container scanning in CI (PRD §6.2) — tooling in [TRD.md](../../docs/architecture/TRD.md)/[TESTING.md](TESTING.md).
 
@@ -114,4 +114,4 @@ Required before paid users (PRD §6.2): security checklist, dependency/container
 
 ## 14. Related Documents
 
-[PRD.md](../../docs/product/PRD.md) · [API.md](../../docs/architecture/API.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md) · [TESTING.md](TESTING.md) · [ENV.md](../../ENV.md)
+[PRD.md](../../docs/product/PRD.md) · [API.md](../../docs/architecture/API.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md) · [TESTING.md](TESTING.md) · [ENV.md](ENV.md)

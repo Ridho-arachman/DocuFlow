@@ -27,7 +27,7 @@
 | Variable | Example (dev) | Notes |
 |---|---|---|
 | `DOCUFLOW_DATABASE_URL` | `postgres://docuflow:docuflow@localhost:5432/docuflow` | SQLx; separate credentials per env |
-| `DOCUFLOW_DB_MAX_CONNECTIONS` | `10` | pool size per process (API/worker separately — [PERFORMANCE.md](docs/engineering/PERFORMANCE.md) §3) |
+| `DOCUFLOW_DB_MAX_CONNECTIONS` | `10` | pool size per process (API/worker separately — [PERFORMANCE.md](PERFORMANCE.md) §3) |
 
 ### 2.3 RabbitMQ
 | Variable | Example (dev) | Notes |
@@ -99,4 +99,4 @@
 
 ## 6. Related Documents
 
-[TRD.md](docs/architecture/TRD.md) · [SECURITY.md](docs/engineering/SECURITY.md) · [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) · [AGENTS.md](AGENTS.md)
+[TRD.md](../../docs/architecture/TRD.md) · [SECURITY.md](SECURITY.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [AGENTS.md](../../AGENTS.md)

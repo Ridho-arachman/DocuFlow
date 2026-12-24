@@ -1,6 +1,6 @@
 # ERROR_STATES.md — DocuFlow Error Taxonomy & Recovery
 
-> Error codes are part of the public API contract ([API.md](docs/architecture/API.md) §9). This catalog is the single source for code names; handlers map typed errors → codes here. Recovery UX flows: [APP_FLOW.md](docs/product/APP_FLOW.md) §7.
+> Error codes are part of the public API contract ([API.md](../../docs/architecture/API.md) §9). This catalog is the single source for code names; handlers map typed errors → codes here. Recovery UX flows: [APP_FLOW.md](../../docs/product/APP_FLOW.md) §7.
 
 ## 1. Error Taxonomy
 
@@ -15,7 +15,7 @@
 | Upstream/dependency | 502/503/504 | Yes (later) | `STORAGE_UNAVAILABLE`, `QUEUE_UNAVAILABLE`, `SERVICE_UNAVAILABLE` |
 | Internal | 500 | Yes (later) | `INTERNAL_ERROR` (generic message only) |
 
-Envelope format: [API.md](docs/architecture/API.md) §4.2. `message` never contains stack traces, SQL, paths, tokens, or presigned URLs.
+Envelope format: [API.md](../../docs/architecture/API.md) §4.2. `message` never contains stack traces, SQL, paths, tokens, or presigned URLs.
 
 ## 2. Job-Level Failure Codes (`jobs.failure_code`)
 
@@ -47,10 +47,10 @@ Rule: permanent failure ⇒ DLQ + `JobFailed` event + **REFUND ledger row** (new
 - Expired key (`expires_at`) ⇒ treated as new request (TTL TBD).
 
 ### Insufficient balance (402)
-Body includes required vs available credits so the UI can route to top-up ([APP_FLOW.md](docs/product/APP_FLOW.md) §5).
+Body includes required vs available credits so the UI can route to top-up ([APP_FLOW.md](../../docs/product/APP_FLOW.md) §5).
 
 ### Rate limiting (429)
-`Retry-After` header + `X-RateLimit-*` headers **[Recommendation]**; limits per platform TBD ([COST_AND_RATE_LIMITS.md](COST_AND_RATE_LIMITS.md)).
+`Retry-After` header + `X-RateLimit-*` headers **[Recommendation]**; limits per platform TBD ([COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md).
 
 ## 4. Upload Failures
 
@@ -115,4 +115,4 @@ Rule: retries never create new financial effects; `job_id` is the idempotency ke
 
 ## 10. Related Documents
 
-[API.md](docs/architecture/API.md) · [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) · [DATABASE.md](docs/architecture/DATABASE.md) · [APP_FLOW.md](docs/product/APP_FLOW.md) · [COST_AND_RATE_LIMITS.md](COST_AND_RATE_LIMITS.md) · [TESTING.md](docs/engineering/TESTING.md)
+[API.md](../../docs/architecture/API.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [APP_FLOW.md](../../docs/product/APP_FLOW.md) · [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md) · [TESTING.md](TESTING.md)

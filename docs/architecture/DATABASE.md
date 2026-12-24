@@ -69,7 +69,7 @@ A wallet row is created for every user at registration (inside the same transact
 
 Rules:
 - **Append-only.** No UPDATE/DELETE from application code. Correction = compensating entry (new REFUND row), per PRD §6.4.
-- Unique constraint on business reference to prevent duplicate debit/refund per job. PRD constraint note: unique constraints on partitioned tables must include the partition key. **[Proposed]** `UNIQUE (reference_id, transaction_type, created_at)` is not sufficient; use a dedup guard — recommended approach: unique index on `(reference_id, transaction_type)` in a **non-partitioned** `wallet_ledger_dedup` table, or include a generated partition-consistent key. Final choice is an **OPEN DECISION** to settle in Week 2 (see [TASKS.md](../../TASKS.md) T-204).
+- Unique constraint on business reference to prevent duplicate debit/refund per job. PRD constraint note: unique constraints on partitioned tables must include the partition key. **[Proposed]** `UNIQUE (reference_id, transaction_type, created_at)` is not sufficient; use a dedup guard — recommended approach: unique index on `(reference_id, transaction_type)` in a **non-partitioned** `wallet_ledger_dedup` table, or include a generated partition-consistent key. Final choice is an **OPEN DECISION** to settle in Week 2 (see [TASKS.md](../../docs/operations/TASKS.md) T-204).
 - Balance invariant (`balance >= 0`, sum(ledger) == balance) is verified by invariant tests — see [TESTING.md](../../docs/engineering/TESTING.md).
 
 ### 3.5 `idempotency_keys`
@@ -176,7 +176,7 @@ Every index added must appear in a migration with a comment stating the query it
 - Tool: SQLx migrations (`backend/migrations/`, numbered `YYYYMMDDHHMMSS_name.sql`) — **[Recommendation]**; PRD does not name a tool.
 - Migrations are additive-first; destructive changes require a separate expand/contract migration and an ADR.
 - Every migration must be reversible or have a documented forward-fix; rollback procedure documented per [IMPLEMENTATION_PLAN.md](../../docs/operations/IMPLEMENTATION_PLAN.md).
-- CI runs migrations against a fresh PostgreSQL 16 container ([TESTING.md](../../docs/engineering/TESTING.md)).
+- CI runs migrations against a fresh PostgreSQL 16 container ([TESTING.md](../../docs/engineering/TESTING.md).
 
 ## 8. Data Integrity & Invariants (testable)
 
@@ -195,4 +195,4 @@ Every index added must appear in a migration with a comment stating the query it
 
 ## 10. Related Documents
 
-[ARCHITECTURE.md](ARCHITECTURE.md) · [API.md](API.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [TESTING.md](../../docs/engineering/TESTING.md) · [COST_AND_RATE_LIMITS.md](../../COST_AND_RATE_LIMITS.md) · [ERROR_STATES.md](../../ERROR_STATES.md)
+[ARCHITECTURE.md](ARCHITECTURE.md) · [API.md](API.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [TESTING.md](../../docs/engineering/TESTING.md) · [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md) · [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md)

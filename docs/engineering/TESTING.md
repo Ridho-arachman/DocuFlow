@@ -29,7 +29,7 @@ CI runs unit + integration on every PR; E2E + load on merge to main / nightly.
 ## 4. API Testing
 
 - Every endpoint: happy path, auth failures (401/403 matrix incl. cross-user access → 404), validation failures (422 field details), idempotent replay (same key ⇒ cached response; same key + different body ⇒ conflict), rate-limit response shape.
-- Error codes asserted against the catalog in [ERROR_STATES.md](../../ERROR_STATES.md) — codes are contract (no drift).
+- Error codes asserted against the catalog in [ERROR_STATES.md](ERROR_STATES.md) — codes are contract (no drift).
 - BFF variants: `/v1/web/*` vs `/v1/mobile/*` compact payload check.
 
 ## 5. Worker Testing
@@ -42,7 +42,7 @@ CI runs unit + integration on every PR; E2E + load on merge to main / nightly.
 
 ## 6. End-to-End Tests
 
-Golden journeys (mirror [APP_FLOW.md](../../docs/product/APP_FLOW.md)):
+Golden journeys (mirror [APP_FLOW.md](../../docs/product/APP_FLOW.md):
 1. Register → top-up (simulated) → init → upload → confirm → worker processes → download result. One test per operation code (`IMG_TO_WEBP`, `IMG_RESIZE`, `PDF_COMPRESS`, `PDF_MERGE`).
 2. Insufficient balance → 402 → top-up → retry succeeds.
 3. Expired presign → EXPIRED → re-init.
@@ -84,4 +84,4 @@ CI must fail on: layer violation (domain infra import), missing migration for sc
 
 ## 12. Related Documents
 
-[PRD.md](../../docs/product/PRD.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [API.md](../../docs/architecture/API.md) · [ERROR_STATES.md](../../ERROR_STATES.md) · [PERFORMANCE.md](PERFORMANCE.md) · [SECURITY.md](SECURITY.md)
+[PRD.md](../../docs/product/PRD.md) · [ARCHITECTURE.md](../../docs/architecture/ARCHITECTURE.md) · [DATABASE.md](../../docs/architecture/DATABASE.md) · [API.md](../../docs/architecture/API.md) · [ERROR_STATES.md](ERROR_STATES.md) · [PERFORMANCE.md](PERFORMANCE.md) · [SECURITY.md](SECURITY.md)
