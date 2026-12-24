@@ -1,33 +1,44 @@
 # DocuFlow — local DEVELOPMENT stack (Docker Compose, non-swarm).
+# Architecture: MICROSERVICES per ADR 004 (docs/adr/004-microservices-architecture.md):
+# five services (identity, wallet, job, processing, notification) + Nginx edge,
+# database-per-service (five logical DBs in one PostgreSQL 16 instance for dev).
 #
 # Quick start:
 #   cd deploy && cp .env.example .env
-#   docker compose up -d                 # infra only (ringan: ~1.5 GB RAM total)
-#   docker compose --profile redis up -d # + Redis (enable when PRD §9 decision says yes)
-#   docker compose --profile apps up -d  # + api/worker (requires backend code, T-010/T-033)
-#   docker compose --profile monitoring up -d  # + Uptime Kuma (localhost:3001)
+#   docker compose up -d                              # infra only (light)
+#   docker compose --profile apps up -d --build       # + 5 services + nginx (needs backend code, T-010)
+#   docker compose --profile redis up -d              # + Redis (PRD §9 decision pending)
+#   docker compose --profile monitoring up -d         # + Uptime Kuma (localhost:3001)
 #
-# Production hardening (VPN-only admin ports, swap, off-site backup cron,
-# image pruning, TLS via Nginx) is documented in deploy/README.md — this file
-# is dev-scoped on purpose.
+# Public entrypoint in dev: http://localhost:8080 (Nginx). Service ports are NOT published.
+# Production hardening (VPN-only admin, swap, off-site backup cron, pruning, TLS certs)
+# is documented in deploy/README.md §6 — this file is dev-scoped on purpose.
 
 name: docuflow
 
-# ---- Log rotation for every service (checklist item 4: disk management) ----
+# ---- Log rotation for every service (checklist: disk management) ----
 x-logging: &default-logging
   driver: json-file
   options:
     max-size: "10m"
     max-file: "3"
 
-# ---- Hardening applied to every service (checklist item 1: container security) ----
+# ---- Hardening applied to every service (checklist: container security) ----
 x-hardening: &hardening
   security_opt:
     - no-new-privileges:true
   logging: *default-logging
 
+# ---- Shared env for the Rust services (secrets injected at runtime, never baked) ----
+x-service-env: &service-env
+  DOCUFLOW_ENV: ${DOCUFLOW_ENV:-development}
+  DOCUFLOW_RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
+  DOCUFLOW_JWT_SECRET: ${DOCUFLOW_JWT_SECRET:?set DOCUFLOW_JWT_SECRET in deploy/.env}
+  DOCUFLOW_INTERNAL_TOKEN: ${DOCUFLOW_INTERNAL_TOKEN:?set DOCUFLOW_INTERNAL_TOKEN in deploy/.env}
+
 services:
   # ---------------------------------------------------------------- PostgreSQL
+  # One instance, five logical databases (database-per-service, ADR 004).
   postgres:
     <<: *hardening
     image: postgres:16-alpine
@@ -35,20 +46,21 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
-      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-docuflow}
     volumes:
-      - pgdata:/var/lib/postgresql/data # named volume — checklist item 2 (persistence)
+      - pgdata:/var/lib/postgresql/data # named volume — persistence
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro # creates identity/wallet/job/processing/notification DBs
     ports:
-      - "127.0.0.1:5432:5432" # localhost-only — admin surfaces never exposed (checklist 1.2)
-    healthcheck: # checklist item 5: real readiness, not just "Up"
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      - "127.0.0.1:5432:5432" # localhost-only (checklist: admin surfaces)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
       interval: 5s
       timeout: 3s
       retries: 12
       start_period: 10s
     deploy:
       resources:
-        limits: # checklist item 3: prevent one container OOMing the host
+        limits:
           memory: 512M
           cpus: "1.0"
     networks: [backend]
@@ -65,7 +77,7 @@ services:
       - rabbitmqdata:/var/lib/rabbitmq
     ports:
       - "127.0.0.1:5672:5672" # AMQP
-      - "127.0.0.1:15672:15672" # management UI — localhost only (checklist 1.2)
+      - "127.0.0.1:15672:15672" # management UI — localhost only
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -89,10 +101,10 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/.env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in deploy/.env}
     volumes:
-      - miniodata:/data # uploaded/processed files survive restarts (checklist 2)
+      - miniodata:/data # uploaded/processed files survive restarts
     ports:
       - "127.0.0.1:9000:9000" # S3 API — localhost only
-      - "127.0.0.1:9001:9001" # console — localhost only (checklist 1.2)
+      - "127.0.0.1:9001:9001" # console — localhost only
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s
@@ -109,7 +121,7 @@ services:
   # One-shot: create the private buckets DocuFlow needs (PRD §3.3 / ENV.md).
   minio-init:
     <<: *hardening
-    image: minio/mc:latest
+    image: minio/mc:latest # TODO: pin tag before production (README §6)
     restart: "no"
     depends_on:
       minio:
@@ -123,6 +135,222 @@ services:
       mc mb -p local/raw-uploads local/processed-files;
       mc anonymous set none local/raw-uploads local/processed-files;
       '
+    networks: [backend]
+
+  # ================================================================= APPS (profile: apps)
+  # Requires the backend Cargo workspace (TASKS T-010). Build arg selects the binary.
+
+  nginx:
+    <<: *hardening
+    profiles: [apps]
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      identity:
+        condition: service_healthy
+      wallet:
+        condition: service_healthy
+      job:
+        condition: service_healthy
+      notification:
+        condition: service_healthy
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:8080:8080" # the ONLY published app port in dev
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/nginx-health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"
+    networks: [backend]
+
+  identity:
+    <<: *hardening
+    profiles: [apps]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rust
+      args:
+        DOCUFLOW_BIN: identity
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+      DOCUFLOW_SERVICE_NAME: docuflow-identity
+      DOCUFLOW_IDENTITY_ADDR: 0.0.0.0:8081
+      DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/identity_db
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+    networks: [backend]
+
+  wallet:
+    <<: *hardening
+    profiles: [apps]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rust
+      args:
+        DOCUFLOW_BIN: wallet
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+      DOCUFLOW_SERVICE_NAME: docuflow-wallet
+      DOCUFLOW_WALLET_ADDR: 0.0.0.0:8082
+      DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/wallet_db
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+    networks: [backend]
+
+  job:
+    <<: *hardening
+    profiles: [apps]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rust
+      args:
+        DOCUFLOW_BIN: job
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      wallet:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+      DOCUFLOW_SERVICE_NAME: docuflow-job
+      DOCUFLOW_JOB_ADDR: 0.0.0.0:8083
+      DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/job_db
+      DOCUFLOW_S3_ENDPOINT: http://minio:9000
+      DOCUFLOW_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      DOCUFLOW_S3_RAW_BUCKET: raw-uploads
+      DOCUFLOW_S3_PROCESSED_BUCKET: processed-files
+      DOCUFLOW_PUBLIC_BASE_URL: http://localhost:8080
+      DOCUFLOW_WALLET_INTERNAL_URL: http://wallet:8082
+      DOCUFLOW_REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379 # only used when redis profile is up
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+    networks: [backend]
+
+  processing:
+    <<: *hardening
+    profiles: [apps]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rust
+      args:
+        DOCUFLOW_BIN: processing
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      job:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+      DOCUFLOW_SERVICE_NAME: docuflow-processing
+      DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/processing_db
+      DOCUFLOW_S3_ENDPOINT: http://minio:9000
+      DOCUFLOW_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      DOCUFLOW_S3_RAW_BUCKET: raw-uploads
+      DOCUFLOW_S3_PROCESSED_BUCKET: processed-files
+      DOCUFLOW_JOB_INTERNAL_URL: http://job:8083
+      DOCUFLOW_WORKER_PREFETCH: ${DOCUFLOW_WORKER_PREFETCH:-4}
+      DOCUFLOW_WORKER_CONCURRENCY: ${DOCUFLOW_WORKER_CONCURRENCY:-4}
+      DOCUFLOW_JOB_MAX_RETRIES: ${DOCUFLOW_JOB_MAX_RETRIES:-3}
+    # No HTTP port published. Healthcheck via metrics endpoint once T-015 lands:
+    #   curl -fsS http://localhost:9090/metrics  (README §3 item 5.1 note)
+    deploy:
+      resources:
+        limits:
+          memory: 1G # image/PDF processing headroom; per-job caps TBD (PRD §9)
+          cpus: "2.0"
+    networks: [backend]
+
+  notification:
+    <<: *hardening
+    profiles: [apps]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rust
+      args:
+        DOCUFLOW_BIN: notification
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      <<: *service-env
+      DOCUFLOW_SERVICE_NAME: docuflow-notification
+      DOCUFLOW_NOTIFICATION_ADDR: 0.0.0.0:8084
+      DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/notification_db
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8084/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
     networks: [backend]
 
   # -------------------------------------------------------------------- Redis
@@ -151,99 +379,11 @@ services:
           cpus: "0.5"
     networks: [backend]
 
-  # ----------------------------------------------------------------- API app
-  # Gated behind `apps` profile: requires the backend workspace (T-010) and a
-  # built binary. Dockerfile: deploy/Dockerfile.rust (multi-stage, non-root).
-  api:
-    <<: *hardening
-    profiles: [apps]
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.rust
-      args:
-        DOCUFLOW_BIN: api
-    restart: unless-stopped
-    init: true # proper signal handling / zombie reaping for the Rust binary
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    environment:
-      # Secrets injected at RUNTIME from .env — never baked into the image (checklist 1.3)
-      DOCUFLOW_ENV: ${DOCUFLOW_ENV:-development}
-      DOCUFLOW_API_ADDR: 0.0.0.0:8080
-      DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      DOCUFLOW_RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
-      DOCUFLOW_S3_ENDPOINT: http://minio:9000
-      DOCUFLOW_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-      DOCUFLOW_S3_RAW_BUCKET: raw-uploads
-      DOCUFLOW_S3_PROCESSED_BUCKET: processed-files
-      DOCUFLOW_PUBLIC_BASE_URL: http://localhost:8080
-      DOCUFLOW_REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379 # only resolved when redis profile is up
-    ports:
-      - "127.0.0.1:8080:8080"
-    healthcheck: # waits for the /healthz endpoint required by ENV.md/ARCHITECTURE.md §10
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 15s
-    deploy:
-      resources:
-        limits:
-          memory: 512M # PRD §1.3: Rust binary budget < 150 MB — 512M leaves headroom for dev
-          cpus: "1.0"
-    networks: [backend]
-
-  # ---------------------------------------------------------------- Worker app
-  worker:
-    <<: *hardening
-    profiles: [apps]
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.rust
-      args:
-        DOCUFLOW_BIN: worker
-    restart: unless-stopped
-    init: true
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-    environment:
-      DOCUFLOW_ENV: ${DOCUFLOW_ENV:-development}
-      DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      DOCUFLOW_RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
-      DOCUFLOW_S3_ENDPOINT: http://minio:9000
-      DOCUFLOW_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-      DOCUFLOW_S3_RAW_BUCKET: raw-uploads
-      DOCUFLOW_S3_PROCESSED_BUCKET: processed-files
-      DOCUFLOW_WORKER_PREFETCH: ${DOCUFLOW_WORKER_PREFETCH:-4}
-      DOCUFLOW_WORKER_CONCURRENCY: ${DOCUFLOW_WORKER_CONCURRENCY:-4}
-      DOCUFLOW_JOB_MAX_RETRIES: ${DOCUFLOW_JOB_MAX_RETRIES:-3}
-    # No HTTP port. Healthcheck will be wired to the metrics endpoint once
-    # observability lands (T-015 / T-064): curl -fsS http://localhost:9090/metrics
-    deploy:
-      resources:
-        limits:
-          memory: 1G # image/PDF processing needs headroom; per-job caps TBD (PRD §9)
-          cpus: "2.0"
-    networks: [backend]
-
   # ------------------------------------------------------- Uptime monitoring
-  # Lightweight dev monitoring (checklist item 5). Prometheus/Grafana/Jaeger
-  # from the PRD stack arrive with T-064 (Week 5) — not needed for dev yet.
+  # Lightweight dev monitoring. Prometheus/Grafana/Jaeger arrive with T-064.
   uptime-kuma:
     <<: *hardening
-    image: louislam/uptime-kuma:1 # TODO: pin exact tag before production
+    image: louislam/uptime-kuma:1 # TODO: pin exact tag before production (README §6)
     profiles: [monitoring]
     restart: unless-stopped
     volumes:
@@ -251,7 +391,6 @@ services:
     ports:
       - "127.0.0.1:3001:3001" # UI — localhost only
     healthcheck:
-      # TCP probe on the Kuma port using the node binary bundled in the image
       test: ["CMD-SHELL", "node -e \"require('net').connect(3001,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))\""]
       interval: 30s
       timeout: 5s

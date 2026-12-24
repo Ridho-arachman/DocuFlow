@@ -55,9 +55,9 @@ Explicitly **not used** at MVP (PRD §6.3): Kafka, gRPC, CDC, Schema Registry, C
 | HTTP client (webhooks) | `reqwest` |
 | UUID/time | `uuid` (v4), `chrono` or `time` — pick one, workspace-wide |
 
-### 3.2 Workspace layout
+### 3.2 Workspace layout (rev 2.2.0 — microservices, ADR 004)
 
-Mirrors [ARCHITECTURE.md](ARCHITECTURE.md) §2: crates `domain`, `application`, `adapters`, `observability`; binaries `api`, `worker`. Shared types (DTOs, error catalog) live in `application` or a small `shared` crate only if duplication appears — don't pre-create.
+Mirrors [ARCHITECTURE.md](ARCHITECTURE.md) §2: one crate **per service** (`crates/identity`, `crates/wallet`, `crates/job`, `crates/processing`, `crates/notification`), each with internal `domain/`, `application/`, `adapters/` Rust modules; thin binaries in `apps/<service>/`. Shared only: `crates/common` (event envelope, correlation ID, config helpers — **no business logic, no cross-service domain imports**). Observability wiring lives in `crates/common` + each binary's bootstrap.
 
 ### 3.3 Worker processing engine
 
@@ -79,7 +79,7 @@ Mirrors [ARCHITECTURE.md](ARCHITECTURE.md) §2: crates `domain`, `application`, 
 ## 5. Infrastructure
 
 - **Nginx:** TLS termination, CORS allowlist (web origins + `tauri://localhost`), token-bucket rate limiting (Redis backend when Redis adopted), `X-Correlation-ID` injection, upload body size caps.
-- **docker-compose (MVP):** `api`, `worker` (scalable replicas), `postgres:16`, `rabbitmq`, `minio`; `redis` optional profile.
+- **docker-compose (dev, rev 2.2.0):** `nginx` edge + five services (`identity`, `wallet`, `job`, `processing` scalable, `notification`) behind profile `apps`; `postgres:16` (5 logical DBs), `rabbitmq`, `minio`; `redis`/`monitoring` optional profiles. See `deploy/README.md`.
 - **CI/CD:** pipeline = lint → test → build → scan (deps + container) → deploy; rollback procedure documented per environment (PRD §6.1 Delivery row). Platform: **TBD** (PRD §9).
 - **Observability:** OTel SDK in `crates/observability`; Prometheus scrape endpoints for API/worker; Grafana dashboards (latency, error rate, queue depth, oldest message age, DLQ count, job success rate); Jaeger/OTel Collector for traces with correlation ID propagation through message headers.
 - **Backups:** automated encrypted PostgreSQL backups; restore test cadence and RPO/RTO TBD (PRD §6.2, §9).
@@ -100,7 +100,7 @@ Mirrors [ARCHITECTURE.md](ARCHITECTURE.md) §2: crates `domain`, `application`, 
 
 - Rust: `cargo` workspace; `cargo fmt`, `clippy`, `cargo test`, `cargo audit` in CI.
 - Node: npm workspaces under `clients/`; lockfiles committed.
-- Containers: multi-stage Dockerfiles for `api` and `worker` (shared base — **[Recommendation]**); images scanned in CI.
+- Containers: one multi-stage Dockerfile recipe (`deploy/Dockerfile.rust`) building all five service binaries via `DOCUFLOW_BIN` arg; images scanned in CI.
 - Migrations run as a deploy step (not automatically at app start) — **[Recommendation]**.
 
 ## 9. Technology Constraints

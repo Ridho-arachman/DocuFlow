@@ -14,14 +14,27 @@
 
 ## 2. Variable Catalog
 
-### 2.1 Application core
+### 2.1 Application core (per service, rev 2.2.0)
 | Variable | Example (dev) | Required | Notes |
 |---|---|---|---|
 | `DOCUFLOW_ENV` | `development` | yes | `development\|staging\|production` |
-| `DOCUFLOW_API_ADDR` | `0.0.0.0:8080` | yes | API bind address |
-| `DOCUFLOW_PUBLIC_BASE_URL` | `http://localhost:8080` | yes | used to build presigned URLs |
+| `DOCUFLOW_SERVICE_NAME` | `docuflow-wallet` | yes | per binary; used in logs/metrics/traces |
+| `DOCUFLOW_IDENTITY_ADDR` | `0.0.0.0:8081` | identity | bind address per service (compose sets 8081–8084) |
+| `DOCUFLOW_WALLET_ADDR` | `0.0.0.0:8082` | wallet | |
+| `DOCUFLOW_JOB_ADDR` | `0.0.0.0:8083` | job | |
+| `DOCUFLOW_NOTIFICATION_ADDR` | `0.0.0.0:8084` | notification | |
+| `DOCUFLOW_PUBLIC_BASE_URL` | `http://localhost:8080` | job | Nginx edge base URL for presigned URLs |
 | `DOCUFLOW_LOG_LEVEL` | `info` | no | `debug\|info\|warn\|error` |
 | `DOCUFLOW_SHUTDOWN_GRACE_SECS` | `30` | no | graceful drain (PRD §6.2 deploy row) |
+
+### 2.1b Microservices (ADR 004)
+| Variable | Example (dev) | Required by | Notes |
+|---|---|---|---|
+| `DOCUFLOW_DATABASE_URL` | `postgres://docuflow:…@postgres:5432/wallet_db` | all | **each service points at its OWN database** — cross-service DB access is forbidden |
+| `DOCUFLOW_JWT_SECRET` | *(secret)* | all | symmetric JWT secret: identity signs, all services validate |
+| `DOCUFLOW_INTERNAL_TOKEN` | *(secret)* | job, processing (callers); wallet, job, notification (callees) | `X-Internal-Token` for `/internal/v1/*`; dev: single value — prod: per-caller + rotation (SECURITY.md §7b) |
+| `DOCUFLOW_WALLET_INTERNAL_URL` | `http://wallet:8082` | job | debit/refund/reconcile/tariff calls |
+| `DOCUFLOW_JOB_INTERNAL_URL` | `http://job:8083` | processing | status/progress/result reporting |
 
 ### 2.2 PostgreSQL
 | Variable | Example (dev) | Notes |

@@ -1,8 +1,16 @@
 # PRODUCT REQUIREMENTS DOCUMENT (PRD)
 
 **Project Name:** DocuFlow — Full-Stack Multi-Platform Prepaid Credit Document & Media Engine  
-**Version:** 2.1.0 (Architecture & Production Readiness Edition)  
+**Version:** 2.2.0 (Microservices Edition)  
 **Target Audience:** Global Remote Engineering Recruiters, Senior Full-Stack & Backend Engineers, System Architects
+
+## Revision 2.2.0 — Perubahan Arsitektur (Keputusan Owner, 2026-12-24)
+
+Keputusan owner: arsitektur diubah dari **Modular Monolith** (v2.1.0 §3.1) menjadi **Microservices** dengan database per layanan. Detail penuh: [docs/adr/004-microservices-architecture.md](../adr/004-microservices-architecture.md).
+
+- **Seksinya diganti oleh rev 2.2.0:** §3.1 (Modular Monolith First), §3.2 (struktur monorepo — kini lima layanan `identity`, `wallet`, `job`, `processing`, `notification` + edge Nginx), §3.3 (modul dalam satu backend → layanan independen), §6.1 baris Architecture, §6.3 baris "Full Microservices & database per service — Ditunda", dan Week 1 §7.
+- **Tetap berlaku penuh (tidak berubah):** seluruh aturan finansial — tarif kredit §4.1, skema wallet/ledger/idempotency §5.3–§5.5, invariant §1.3 (0% selisih saldo, saldo ≥ 0), ledger immutable, refund sebagai transaksi baru, at-least-once + idempotent consumer, SLO §6.5, security §6.2. Invariant finansial kini dijaga **per layanan** (wallet DB + idempotency key `job_id`) dengan **Saga compensation + rekonsiliasi**, bukan satu transaksi global.
+- **Konvensi baca:** bagian manapun di bawah ini yang masih menyebut "Modular Monolith" adalah teks historis v2.1.0; yang berlaku adalah rev 2.2.0 dan ARCHITECTURE.md.
 
 ## Primary Tech Stack
 

@@ -1,174 +1,170 @@
-# ARCHITECTURE.md — DocuFlow System Architecture
+# ARCHITECTURE.md — DocuFlow System Architecture (Microservices, rev 2.2.0)
 
-> Source of truth: [PRD.md](../../docs/product/PRD.md) §3, §6. This document expands the PRD into implementation-level architecture rules. Where it goes beyond the PRD, items are marked **[Recommendation]** or **[TBD]**.
+> Source of truth: [PRD.md](../product/PRD.md) rev 2.2.0 + [ADR 004](../adr/004-microservices-architecture.md). ADR 004 (owner decision, 2026-12-24) replaces the v2.1.0 Modular Monolith decision. Items beyond the PRD are marked **[Recommendation]** or `TBD`.
 
-## 1. Architectural Decision: Modular Monolith First
+## 1. Architectural Decision: Microservices with Database per Service
 
-DocuFlow MVP is a **Modular Monolith** with one Rust backend codebase, one PostgreSQL database as source of truth, and strict domain module boundaries.
+DocuFlow is split into **five independent services** along the PRD's domain modules, each owning its data:
 
-- The **API** and the **worker** run as separate processes/containers, but they share one codebase, one domain model, and one database. They are **not** independent microservices.
-- No database-per-service, no service mesh, no Kubernetes at MVP (see [PRD.md](../../docs/product/PRD.md) §6.3).
-- Extraction to microservices happens only with measured evidence: divergent worker/API scaling, independent team ownership, domain-specific availability/security needs, or a proven bottleneck that in-system process scaling cannot fix.
+| Service | Domain | Database (dev: logical DB in one PG 16 instance) |
+|---|---|---|
+| `identity` | Registration, authentication, sessions/tokens, RBAC | `identity_db` (users, refresh_tokens) |
+| `wallet` | Balance, top-up, debit, refund, immutable ledger, credit tariffs | `wallet_db` (wallets, wallet_ledger, idempotency_keys, tariffs) |
+| `job` | Job lifecycle, init/confirm, presigned URLs, SSE progress, outbox | `job_db` (jobs, outbox_events, idempotency_keys) |
+| `processing` | RabbitMQ consumer, image/PDF conversion & compression, resource limits | `processing_db` (processed_messages only) |
+| `notification` | Webhook delivery + log, event fan-out | `notification_db` (webhook_deliveries) |
 
-## 2. Repository Layout
+Edge: **Nginx** routes `/v1/*` per service, terminates TLS, enforces CORS allowlist + rate limiting, injects `X-Correlation-ID`.
 
-Monorepo `docuflow-platform/` (directories already exist in this repo root: `backend/`, `clients/`, `deploy/`, `docs/`):
+Consequences accepted by the owner (ADR 004): no cross-service atomic transactions → **Saga compensation + reconciliation** for money paths; eventual consistency between job and wallet state; more dev components; cross-service tracing mandatory.
+
+## 2. Repository Layout (monorepo, one Cargo workspace)
 
 ```text
 backend/
 ├── Cargo.toml                 # Cargo workspace root
 ├── crates/
-│   ├── domain/                # Entities, value objects, domain rules/events. NO I/O.
-│   ├── application/           # Use cases, ports (traits), transaction boundaries
-│   ├── adapters/              # SQLx, RabbitMQ, Redis, S3/MinIO, email/webhook adapters
-│   └── observability/         # Structured logs, metrics, tracing (OpenTelemetry)
-└── apps/
-    ├── api/                   # Axum HTTP API, auth, BFF routes, SSE
-    └── worker/                # RabbitMQ consumers, file processing engine
+│   ├── common/                # NO business logic: event envelope, correlation ID, config helpers
+│   ├── identity/              # per-service: modules domain/, application/, adapters/
+│   ├── wallet/
+│   ├── job/
+│   ├── processing/
+│   └── notification/
+└── apps/                      # thin binaries: one per service (identity, wallet, job, processing, notification)
 clients/
-├── web-desktop/               # Shared UI (React + TypeScript + Tailwind) + src-tauri/ bridge
-└── mobile/                    # Flutter OR React Native/Expo — framework TBD (PRD §9)
+├── web-desktop/               # Shared UI (React + TypeScript + Tailwind) + src-tauri/ (Phase 2)
+└── mobile/                    # Flutter OR React Native/Expo — TBD (PRD §9)
 deploy/
-├── docker-compose.yml         # API + worker + PostgreSQL + RabbitMQ + MinIO (+ optional Redis)
-├── nginx/nginx.conf           # Reverse proxy, TLS, CORS, rate limiting
-└── k8s/                       # Only when operations justify it
+├── docker-compose.yml         # 5 services (profile `apps`) + nginx + infra (pg, rabbitmq, minio) + optional redis/monitoring
+├── nginx/nginx.conf           # dev+prod edge routing, TLS, CORS, rate limit, X-Correlation-ID
+├── postgres/init/             # creates the five logical databases (dev)
+├── scripts/backup-db.sh       # dumps ALL service DBs
+└── k8s/                       # only when operations justify it
 docs/
-├── product/                   # PRD.md, DESIGN_SYSTEM.md, APP_FLOW.md
-├── architecture/              # ARCHITECTURE.md, DATABASE.md, API.md, TRD.md
-├── engineering/               # CODE_STYLE.md, SECURITY.md, TESTING.md, PERFORMANCE.md, RESPONSIVE.md
-├── operations/                # IMPLEMENTATION_PLAN.md
-└── adr/                       # Architecture Decision Records (001-outbox, 002-saga, ...) — dibuat saat implementasi
+├── product/PRD.md  ├── adr/  ├── architecture/  ├── engineering/  ├── operations/  └── ai/
 ```
 
-## 3. Dependency Rules (Hexagonal / Ports & Adapters)
+**Domains are NOT shared.** Each `crates/<service>` keeps its own `domain/`, `application/`, `adapters/` as internal Rust modules. `crates/common` carries only transport-level types (event envelope, correlation ID, error envelope helpers). No crate may import another service's crate.
 
-Dependency direction is strictly inward. Enforce with Cargo workspace crate boundaries:
+## 3. Dependency Rules per Service (Hexagonal still applies)
 
 ```
-apps/api, apps/worker  →  application  →  domain
-        adapters       →  application (implements ports)
-adapters               →  domain (allowed, for value types only)
-domain                 →  NOTHING external
+apps/<svc> (bin)  →  crates/<svc>  ─┬─ domain      (entities, rules, events — zero I/O, zero framework)
+                                    ├─ application (use cases, ports, transaction boundaries — per-service DB txn)
+                                    └─ adapters    (SQLx, RabbitMQ, S3, Redis, HTTP clients)
+crates/common ← allowed by all (transport types only); service crates ← forbidden between services
 ```
 
-Hard rules:
+Rules:
+1. `domain` modules: no Axum/SQLx/Tokio-net/AMQP/Redis/S3/reqwest imports.
+2. `application`: ports as traits; owns the **service-local** transaction boundary.
+3. `adapters`: implements ports; translation only.
+4. Cross-service data access is **never** via another service's DB — only via its internal HTTP API or events.
+5. **[Recommendation]** CI check: `cargo` module dependency lint rejects cross-service crate imports.
 
-1. `domain` has **no** dependencies on Axum, SQLx, Tokio networking, RabbitMQ, Redis, MinIO, or any framework. It contains entities, value objects, domain rules, and domain events only.
-2. `application` defines **ports** as Rust traits (`WalletPort`, `JobRepositoryPort`, `EventPublisherPort`, `ObjectStoragePort`, `ClockPort`, ...). It contains use cases and transaction boundaries.
-3. `adapters` **implements** ports (SQLx repositories, RabbitMQ publisher/consumer, S3 client, webhook sender).
-4. `apps/api` and `apps/worker` are thin composition roots: they wire adapters into application use cases and start servers/consumers. Business logic never lives here.
-5. The worker calls wallet/ledger changes **through the same application use cases** as the API — never by writing SQL directly.
+## 4. Topology & Data Flow
 
-**[Recommendation]** Enforce with `cargo deny` / layer checks in CI; a PR that makes `domain` depend on an infrastructure crate must be rejected in review (see [CODE_STYLE.md](../../docs/engineering/CODE_STYLE.md).
+```
+                        ┌───────────┐
+ Web/Desktop/Mobile ──► │   Nginx   │  TLS, CORS allowlist (web + tauri://localhost),
+                        │  (edge)   │  rate limit per platform, X-Correlation-ID
+                        └─────┬─────┘
+        /v1/auth/* ┌──────────┼──────────┬─────────────┬──────────────┐
+                   ▼          ▼          ▼             ▼              ▼
+              identity:8081 wallet:8082 job:8083  notification:8084   (processing: no HTTP)
+                   │          │  ▲       │  │            ▲
+                   │          │  │debit  │  └──SSE────►  │ events
+                   │          │  │refund │               │
+                   │          ▼  │(internal, X-Internal-Token)      │
+                   │      ┌─────────────────────────────────────────┐│
+                   │      │                RabbitMQ                 ││
+                   │      │  job.created → processing               ││
+                   │      │  job.progress/succeeded/failed → job    ││
+                   │      │  wallet.credits.* / wallet.topup.* ─────┼┘→ notification
+                   │      └────────▲────────────────────────────────┘
+                   │               │ consume (competing, prefetch, DLQ)
+                   │          ┌────┴─────┐     presigned PUT/GET
+                   │          │processing│──────────────► MinIO (raw-uploads / processed-files, private)
+                   │          └──────────┘
+                   ▼
+   PostgreSQL 16 (single dev instance): identity_db | wallet_db | job_db | processing_db | notification_db
+   Redis 7 (OPTIONAL — PRD §9): rate-limit tokens, SSE fan-out across replicas
+```
 
-## 4. Domain Modules
+### 4.1 Synchronous internal calls
 
-| Module | Responsibilities | Notes |
+- `job → wallet`: `POST /internal/v1/debit`, `POST /internal/v1/refund`, `GET /internal/v1/debits/{job_id}` (reconciliation), tariff read. All money-mutating calls carry `Idempotency-Key = job_id` and `X-Internal-Token`. Network policy: timeout + bounded retry + circuit breaker (PRD §6.1 resilience rules — now genuinely needed across a network hop).
+- Service-to-service auth: JWT access tokens are validated locally by each service (stateless, shared issuer = identity); internal endpoints additionally require the shared internal token. `/internal/*` is never published through Nginx.
+- Clients never call services directly except through Nginx.
+
+### 4.2 Asynchronous events (RabbitMQ, at-least-once)
+
+| Event | Producer | Consumers |
 |---|---|---|
-| Identity & Access | Registration, authentication, sessions/tokens, RBAC (`user`, `admin`) | Argon2id, JWT + refresh rotation |
-| Wallet & Ledger | Balance, top-up, debit, refund, immutable ledger | Strong consistency; pessimistic locking |
-| Jobs | Job lifecycle, validation, credit reservation/debit, status & results | Validated state transitions |
-| File Processing | File validation, image/PDF conversion & compression, worker resource limits | `image` crate, `lopdf`; CPU-bound, worker-only |
-| Notifications & Integrations | SSE progress streams, webhook delivery | HMAC-SHA256 signed webhooks |
+| `job.created` | job (outbox) | processing |
+| `job.progress` | processing | job (relayed to client SSE) |
+| `job.succeeded` / `job.failed` | processing | job (status), wallet (refund on failed), notification (webhook) |
+| `wallet.credits.debited` / `wallet.credits.refunded` / `wallet.topup.completed` | wallet (outbox) | notification (webhook) |
 
-Module boundaries are enforced at the crate/package level in MVP, not by network. Modules communicate through application-layer use case calls (in-process), never by reaching into another module's tables directly. **[Recommendation]**: cross-module data access goes through the owning module's port interface.
+All consumers dedupe via their service-local `processed_messages`-style table. Trace context + correlation ID travel in message headers (PRD §6.1 observability).
 
-## 5. Processes & Deployment Topology (MVP)
+### 4.3 Outbox (per producing service)
+
+`job_db.outbox_events` and `wallet_db.outbox_events` follow the PRD §6.1 pattern **within each service's single transaction**: state change + outbox row commit together; a per-service poller publishes and marks `PUBLISHED`. Duplicates tolerated; consumers dedupe. ADR `docs/adr/001-outbox.md` applies per service.
+
+## 5. Financial Consistency: Saga, not one transaction
+
+The PRD's invariants (§1.3 zero discrepancy, §6.4 rules) are preserved, relocated:
+
+**Hard invariants (strong, inside wallet_db transaction):** `SELECT wallets FOR UPDATE` → `CHECK balance >= 0` → insert `wallet_ledger` (append-only) → insert outbox event. Ledger unique constraint on `(reference_id, transaction_type)` ⇒ **at most one DEBIT and one REFUND per `job_id`, forever**, regardless of caller behavior.
+
+**Saga koreografis — confirm flow:**
+1. `POST /v1/{platform}/jobs/{job_id}/confirm` (Idempotency-Key from client) → job-service validates state (`UPLOAD_PENDING/UPLOADED → DEBITING`), fetches tariff from wallet.
+2. job-service → `wallet POST /internal/v1/debit {user_id, job_id, amount}` (idempotent by `job_id`).
+3. Debit OK → job-service local txn: job `QUEUED` + outbox `JobCreated` → poller publishes → processing consumes.
+4. Debit rejected (insufficient) → job `FAILED(INSUFFICIENT_BALANCE)`, no refund (never charged).
+5. **Debit timeout/unknown** → job-service retries debit with the SAME key (safe), then `GET /internal/debits/{job_id}` to reconcile. If debited but enqueue failed → `POST /internal/refund` (idempotent by `job_id`). Job stays `DEBITING` (visible, alertable) until resolved — a stuck `DEBITING` job is a P2 ops signal.
+
+**Refund on permanent failure:** `job.failed` event → wallet refund (idempotent by `job_id`) → new `REFUND` ledger row. Never mutates the debit (PRD §6.4 kept).
+
+**Idempotency scopes:** client-facing keys stored per service (`job_db` for confirm, `wallet_db` for top-up), scope `(user_id, operation, key)` — PRD §5 constraint kept per DB. Internal money calls keyed by `job_id`.
+
+## 6. Job Status State Machine (extended for saga)
+
+Statuses: `CREATED`, `UPLOAD_PENDING`, `UPLOADED`, `DEBITING` *(new in 2.2.0)*, `QUEUED`, `PROCESSING`, `SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`.
 
 ```
-                       ┌────────────┐
-  Web/Desktop/Mobile → │   Nginx    │  TLS, CORS allowlist, rate limit,
-                       │ (edge)     │  injects X-Correlation-ID
-                       └─────┬──────┘
-                             │ HTTP
-                    ┌────────▼────────┐        ┌──────────────┐
-                    │   API process   │◄──────►│ PostgreSQL 16│ (source of truth)
-                    │  (Axum, BFF)    │        └──────────────┘
-                    └───┬─────────┬───┘               ▲
-     presigned URLs     │         │ outbox poller     │ same use cases
-                        │         ▼                   │
-                ┌───────▼───┐  ┌──────────────┐       │
-                │   MinIO   │  │  RabbitMQ    │       │
-                │ raw-uploads│  │  (+ DLQ)    │       │
-                │ processed │  └──────┬───────┘       │
-                └───────▲───┘         │ consume       │
-                        │             ▼               │
-                        │      ┌─────────────┐        │
-                        └──────│ worker (N×) │────────┘
-                               │ competing  │
-                               │ consumers  │
-                               └─────────────┘
-              Redis 7 (OPTIONAL — PRD §9 open decision):
-              cache / rate-limit tokens / SSE fan-out across API replicas
+CREATED → UPLOAD_PENDING → UPLOADED → DEBITING → QUEUED → PROCESSING → SUCCEEDED
+                │              │          │  │       │          │
+                │              │          │  └──────┴──────────┴→ FAILED (+REFUND if debited)
+                │              │          └→ EXPIRED (upload window lapsed; no debit yet)
+                └──────────────┴→ CANCELLED (before debit; refund policy TBD — APP_FLOW §5)
 ```
 
-- **API process:** HTTP API, auth, BFF routes (`/v1/web/*`, `/v1/mobile/*`, `/v1/desktop/*`), presigned URLs, SSE, credit debit at confirm (via Wallet use case).
-- **Worker process:** RabbitMQ consumer + file processing. Scales independently (multiple containers, competing consumers, prefetch-based backpressure). Can run 1..N replicas.
-- **Infrastructure:** PostgreSQL 16, RabbitMQ, MinIO. Redis is optional/conditional — do not make MVP functionality depend on it without the PRD §9 decision.
+Terminal: `SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`. `DEBITING` is non-terminal and must be reconciled (ADR 004 §4). Transitions validated in job-service domain layer.
 
-## 6. Data Flow
+## 7. Error Handling & Resilience (per PRD §6.1, now cross-network)
 
-### 6.1 Synchronous path (API request)
+- Timeouts, bounded retry (staged/exponential backoff), circuit breaker: **required** on all inter-service HTTP and broker calls. Never blind-retry non-idempotent operations — money calls are idempotent by `job_id`, so retry is safe.
+- Graceful degradation: notification/webhook outage must not affect wallet/job APIs; SSE outage → polling fallback; Redis outage → rate-limit fallback policy per SECURITY.md §8.
+- DLQ per queue (processing first): 3 attempts → DLQ + `JobFailed` → refund path (PRD §3.3 kept). DLQ replay must be idempotency-safe.
+- Failure codes coarse, no sensitive detail (PRD §5.7). Catalog: [ERROR_STATES.md](../engineering/ERROR_STATES.md).
 
-Client → Nginx → API handler → application use case → adapters (PostgreSQL) → response. Binary file content **never** passes through the API process; large files go directly client → MinIO via presigned URL.
+## 8. Observability (cross-service, mandatory)
 
-### 6.2 Asynchronous path (job processing)
+- One `X-Correlation-ID` from Nginx through every service hop and into message headers; OTel trace context propagated (W3C traceparent) across HTTP and AMQP.
+- Per-service: structured JSON logs, RED metrics (Prometheus), traces (Jaeger/OTel Collector). `crates/common` provides the wiring; each binary configures its exporter.
+- Health: `/healthz` + `/readyz` per service (Nginx does not aggregate for dev).
+- Never log: tokens, passwords, presigned URLs, webhook secrets, file content, `X-Internal-Token` (PRD §8).
+- SLIs per PRD §6.5: availability, latency (confirm P99 < 150 ms now includes the wallet debit hop — re-baseline in load test T-068), queue lag, job success rate.
 
-1. `POST /v1/{platform}/jobs/init` → validate balance, create job (`CREATED`/`UPLOAD_PENDING`), return `job_id` + `presigned_upload_url` (5-minute validity).
-2. Client `PUT`s binary directly to MinIO `raw-uploads` bucket.
-3. `POST /v1/{platform}/jobs/{job_id}/confirm` with `Idempotency-Key` header → verify object exists in MinIO → **one PostgreSQL transaction**: debit wallet + insert ledger row + update job status + insert `outbox_events` row.
-4. Outbox poller (in API process) publishes `JobCreated` to RabbitMQ, marks outbox row `PUBLISHED`.
-5. Worker consumes (at-least-once), deduplicates via `processed_messages`, downloads input from MinIO, processes (`image`/`lopdf`), uploads result to `processed-files`, records success/failure via application use cases.
-6. On permanent failure: retry 3× with staged backoff → publish to DLQ → emit `JobFailed` → **refund recorded as a new ledger transaction** (never by deleting/altering the debit).
-7. Progress reaches the client via SSE (API) or polling fallback; webhook delivery fires for subscribers.
+## 9. Scalability & Future Evolution
 
-### 6.3 Sync vs async communication rules
+- Each service scales independently (`docker compose up --scale processing=N`); processing is the expected first scale-out target (CPU-bound).
+- Dev runs one PostgreSQL instance with five logical DBs; production extraction to separate instances/engines is an ops decision, not a code change (services only see their own `DATABASE_URL`).
+- Deferred unless evidence (PRD §6.3 habits kept): Kubernetes/Helm, service mesh, mTLS internal, Kafka/gRPC/CDC, CQRS/event sourcing, sharding, multi-region. gRPC for internal calls is a candidate upgrade if HTTP internal latency shows up in traces — not before measurement.
+- Re-consolidation trigger: if five services prove operationally heavy for actual scale/owner capacity, ADR 004 allows reverting to modular monolith — per-service isolation keeps that cheap.
 
-- Synchronous (in-request): validation, balance checks, confirm/debit, status reads.
-- Asynchronous (queue): all CPU-bound file processing. Never process files inside an HTTP request.
-- Cross-process events are **at-least-once**. Every consumer must be idempotent (PRD §6.4).
+## 10. Related Documents
 
-## 7. Transactional Outbox
-
-- Job/ledger state changes and their events are written in **one** PostgreSQL transaction (`outbox_events`, status `PENDING`).
-- An outbox poller publishes pending events to RabbitMQ and marks them `PUBLISHED`. Publisher may deliver duplicates — consumers dedupe.
-- Outbox rows are only ever inserted and status-updated; never mutated in a way that changes event content.
-- Poll interval: **[TBD]** — **[Recommendation]** start at 1s with jitter; tune by queue lag metrics.
-- ADR required: `docs/adr/001-outbox.md` (PRD §8 DoD item 7).
-
-## 8. Idempotency
-
-| Layer | Mechanism |
-|---|---|
-| HTTP confirm/top-up | `Idempotency-Key` header; stored in `idempotency_keys` scoped by **(user, operation, key)** — never global key alone (PRD §5 constraint). Cached response (`response_status`, `response_body`) is replayed. |
-| Wallet effects | `wallet_ledger` unique constraint on business reference (e.g., `job_id` + type) prevents double debit/refund. |
-| Worker consumption | `processed_messages (consumer_name, message_id)` primary key; effect processed at most once per message. |
-| Retries | Processing retries must not create new debit/refund rows; `job_id` is the idempotency key for effects and compensation. |
-
-## 9. Error Handling & Resilience
-
-- **Timeouts, bounded retry (exponential/staged backoff), circuit breaker** apply **only** to external network calls (MinIO, RabbitMQ, webhook endpoints, future payment provider). Never wrap PostgreSQL transactions in blind retries.
-- Retry only idempotent-safe operations.
-- **Graceful degradation:** non-critical features (webhook delivery, SSE fan-out, optional cache) must never take down wallet/job APIs.
-- **DLQ:** after 3 failed processing attempts, message goes to Dead Letter Queue and `JobFailed` is emitted; admin inspects DLQ; replay must be idempotency-safe (PRD §6.2).
-- Failure codes on jobs are coarse (`failure_code`); no sensitive detail in DB or logs.
-- Full taxonomy: [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md).
-
-## 10. Observability
-
-- One **correlation ID** per request, injected by Nginx (`X-Correlation-ID`), propagated into outbox payloads and RabbitMQ message headers, and through worker traces.
-- Structured logs (JSON), RED/USE metrics via Prometheus, distributed tracing via OpenTelemetry → Jaeger/OTel Collector. See `crates/observability`.
-- Health checks: `/healthz` (liveness) and `/readyz` (readiness incl. DB/broker connectivity — **[Recommendation]**).
-- Log/metric/trace must never contain tokens, file content, passwords, or presigned URLs in full (PRD §8 item 4).
-- SLIs: availability, latency, error rate, queue lag, job success rate. Alert on symptoms, not causes.
-
-## 11. Scalability & Future Extraction Boundaries
-
-- Workers scale horizontally first (add containers; prefetch limits protect them). API scales behind Nginx LB.
-- SSE fan-out across multiple API replicas requires Redis Pub/Sub — only if Redis is adopted (PRD §9).
-- Extraction candidates when evidence appears (PRD §6.3): file processing worker → separate service; notifications → separate service. Boundaries already exist as modules + event contracts, so extraction reuses them.
-- Explicitly **not** at MVP: CQRS/event sourcing, Kafka/gRPC/CDC, sharding, multi-region, read replicas, Kubernetes, service mesh, mTLS.
-
-## 12. Related Documents
-
-[PRD.md](../../docs/product/PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TRD.md](TRD.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [PERFORMANCE.md](../../docs/engineering/PERFORMANCE.md) · [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md) · [IMPLEMENTATION_PLAN.md](../../docs/operations/IMPLEMENTATION_PLAN.md)
+[ADR 004](../adr/004-microservices-architecture.md) · [PRD.md](../product/PRD.md) rev 2.2.0 · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TRD.md](TRD.md) · [SECURITY.md](../engineering/SECURITY.md) · [PERFORMANCE.md](../engineering/PERFORMANCE.md) · [ERROR_STATES.md](../engineering/ERROR_STATES.md) · [IMPLEMENTATION_PLAN.md](../operations/IMPLEMENTATION_PLAN.md)

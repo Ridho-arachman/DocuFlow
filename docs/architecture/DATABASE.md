@@ -1,10 +1,24 @@
-# DATABASE.md — DocuFlow Data Layer (PostgreSQL 16)
+# DATABASE.md — DocuFlow Data Layer (PostgreSQL 16, microservices rev 2.2.0)
 
-> Schema below is **confirmed by [PRD.md](../../docs/product/PRD.md) §5**. Additions beyond the PRD are marked **[Proposed]** and need review before implementation. Anything unknown is `TBD`.
+> Table schemas are **confirmed by [PRD.md](../product/PRD.md) §5**. Per [ADR 004](../adr/004-microservices-architecture.md), tables are now owned by five service databases. Additions beyond the PRD are marked **[Proposed]**; anything unknown is `TBD`.
+
+## 0. Service Database Mapping (rev 2.2.0 — replaces "one database")
+
+Dev: ONE PostgreSQL 16 instance, five logical databases (created by `deploy/postgres/init/`). Prod may split into separate instances later — services only see their own `DATABASE_URL`.
+
+| Database | Owner service | Tables |
+|---|---|---|
+| `identity_db` | identity | `users`, `refresh_tokens` |
+| `wallet_db` | wallet | `wallets`, `wallet_ledger`, `idempotency_keys`, `outbox_events`, `tariffs` **[Proposed — PRD §2 admin tariff setting needs an owner; wallet is the money domain]** |
+| `job_db` | job | `jobs`, `outbox_events`, `idempotency_keys` |
+| `processing_db` | processing | `processed_messages` |
+| `notification_db` | notification | `webhook_deliveries`, `webhook_endpoints` **[Proposed — user webhook URL+secret storage]** |
+
+**Cross-service rule:** a service NEVER reads/writes another service's tables. Data comes from that service's internal API or events only. Tables listed twice (`outbox_events`, `idempotency_keys`, `processed_messages`) exist **per owning service** with the same structure.
 
 ## 1. Conventions
 
-- **PostgreSQL 16** is the single source of truth. One database for API and worker (no DB-per-service in MVP).
+- **PostgreSQL 16**; each service owns its database (database per service — ADR 004). No cross-DB joins, ever.
 - All tables use UUID primary keys (`uuid` / generated in application or via `gen_random_uuid()` — **[Recommendation]**: generate in application/domain so IDs exist before insert).
 - Timestamps: `TIMESTAMPTZ`, UTC, always `created_at`/`updated_at` where the PRD defines them.
 - Money/credits: `BIGINT` integer credits. No floating point, no sub-unit credits.
@@ -14,16 +28,18 @@
 
 ## 2. Entity Relationship Overview
 
+Relations below are **logical** (cross-service links are by ID/event, not FK — there are no cross-DB foreign keys anymore):
+
 ```
-users 1──1 wallets
-users 1──N refresh_tokens
-users 1──N wallet_ledger
-users 1──N jobs
-users 1──N webhook_deliveries
-jobs  1──1 outbox_events (via aggregate_id, event_type='JobCreated')
-jobs  1──N wallet_ledger (reference_id = job_id; DEBIT and at most one REFUND)
-processed_messages: standalone consumer-dedup table (consumer_name, message_id)
-idempotency_keys: standalone, scoped per user+operation+key
+[identity_db]  users 1──1 wallets [wallet_db]        (wallet row created via internal event on registration)
+[identity_db]  users 1──N refresh_tokens
+[wallet_db]    wallets 1──N wallet_ledger
+[wallet_db]    wallet_ledger.reference_id = job_id   (logical link → jobs.job_id in job_db; DEBIT + at most one REFUND)
+[job_db]       jobs 1──1 outbox_events (aggregate_id, 'JobCreated')
+[job_db]       jobs.status includes DEBITING (saga state — §4)
+[notification_db] webhook_deliveries.user_id (logical → identity users.id)
+[processing_db] processed_messages (consumer_name, message_id)
+Each DB has its own idempotency_keys where the service mutates money/state (§3.5)
 ```
 
 ## 3. Table Schemas (from PRD §5)
@@ -50,12 +66,12 @@ idempotency_keys: standalone, scoped per user+operation+key
 ### 3.3 `wallets`
 | Column | Type | Notes |
 |---|---|---|
-| user_id | UUID | PK, FK → users.id |
+| user_id | UUID | PK; logical reference → identity_db users.id (no cross-DB FK) |
 | balance | BIGINT | `CHECK (balance >= 0)` — hard invariant |
 | version | INT | DEFAULT 1 |
 | updated_at | TIMESTAMPTZ | |
 
-A wallet row is created for every user at registration (inside the same transaction as user creation — **[Proposed]**, enforced by application use case + FK).
+A wallet row is created for every user at registration. Cross-service in 2.2.0: identity commits the user, emits `identity.user.registered`; wallet consumes it and creates the wallet row (idempotent by `user_id`). No FK across DBs — `user_id` is a logical reference.
 
 ### 3.4 `wallet_ledger` (immutable audit trail, **partitioned by month**)
 | Column | Type | Notes |
@@ -83,24 +99,26 @@ Rules:
 
 **Constraint (PRD §5, mandatory):** unique scope = `(user_id, operation, key)`. The PRD's `key VARCHAR PK` alone is insufficient; **[Proposed]** schema: `PRIMARY KEY (user_id, operation, key)` with an added `operation VARCHAR` column. Marked as schema refinement of the PRD — flag in ADR/CHANGELOG.
 
+**Ownership (2.2.0):** the table exists in **`job_db`** (client `Idempotency-Key` for confirm) and **`wallet_db`** (top-up). Internal money calls (`job → wallet` debit/refund) do not use this table: their idempotency is the ledger unique constraint on `job_id` (§3.4) — at-most-once effect guaranteed structurally.
+
 ### 3.6 `outbox_events` (Transactional Outbox)
 | Column | Type | Notes |
 |---|---|---|
 | id | UUID | PK |
-| aggregate_type | VARCHAR | `'JOB'` (MVP) |
-| aggregate_id | UUID | job_id |
-| event_type | VARCHAR | `'JobCreated'` (MVP); `JobFailed` emitted from worker path — **[Proposed]** confirm event catalog |
+| aggregate_type | VARCHAR | `'JOB'` \| `'WALLET'` |
+| aggregate_id | UUID | job_id / wallet user scope |
+| event_type | VARCHAR | job_db: `'JobCreated'`; wallet_db: `'CreditsDebited'`, `'CreditsRefunded'`, `'TopupCompleted'`; identity event `'UserRegistered'` consumed by wallet (§3.3) — full catalog in ARCHITECTURE.md §4.2 |
 | payload | JSONB | |
 | status | VARCHAR | `'PENDING'` \| `'PUBLISHED'`, indexed |
 | created_at | TIMESTAMPTZ | |
 
-Poller selects `PENDING` rows (indexed), publishes to RabbitMQ, then updates status. Publisher crash between publish and mark ⇒ duplicate delivery; consumers must dedupe (PRD §6.4). Prune/mark old PUBLISHED rows — retention TBD.
+**Ownership (2.2.0):** one outbox per producing service (`job_db`, `wallet_db`), each inside that service's own transaction. Poller selects `PENDING` rows (indexed), publishes to RabbitMQ, then updates status. Publisher crash between publish and mark ⇒ duplicate delivery; consumers must dedupe (PRD §6.4). Prune/mark old PUBLISHED rows — retention TBD.
 
-### 3.7 `jobs`
+### 3.7 `jobs` (owned by `job_db`)
 | Column | Type | Notes |
 |---|---|---|
 | id | UUID | PK |
-| user_id | UUID | FK → users.id, indexed |
+| user_id | UUID | logical reference → identity_db users.id, indexed |
 | operation_code | VARCHAR | from tariff table (PRD §4.1) — **[Proposed]** CHECK against allowed codes |
 | status | VARCHAR | validated state machine, see §4 |
 | source_object_key | VARCHAR | UNIQUE — MinIO `raw-uploads` key |
@@ -110,7 +128,7 @@ Poller selects `PENDING` rows (indexed), publishes to RabbitMQ, then updates sta
 | failure_code | VARCHAR | nullable; coarse code only, no sensitive detail |
 | created_at / updated_at / completed_at | TIMESTAMPTZ | |
 
-### 3.8 `processed_messages` (consumer idempotency)
+### 3.8 `processed_messages` (consumer idempotency — owned by `processing_db`; other services keep an equivalent table for their own consumers, e.g. notification_db)
 | Column | Type | Notes |
 |---|---|---|
 | consumer_name | VARCHAR | PK part 1 |
@@ -119,11 +137,11 @@ Poller selects `PENDING` rows (indexed), publishes to RabbitMQ, then updates sta
 
 Primary key `(consumer_name, message_id)`. Insert happens **in the same transaction** as the job-effect it guards; conflict ⇒ skip effect.
 
-### 3.9 `webhook_deliveries`
+### 3.9 `webhook_deliveries` (owned by `notification_db`)
 | Column | Type | Notes |
 |---|---|---|
 | id | UUID | PK |
-| user_id | UUID | FK → users.id, indexed |
+| user_id | UUID | logical reference → identity_db users.id, indexed |
 | event_id | UUID | indexed |
 | target_url | TEXT | must pass SSRF validation before delivery |
 | status | VARCHAR | `PENDING` \| `DELIVERED` \| `FAILED` |
@@ -132,22 +150,26 @@ Primary key `(consumer_name, message_id)`. Insert happens **in the same transact
 | last_http_status | INT | nullable |
 | created_at / updated_at | TIMESTAMPTZ | |
 
-## 4. Job Status State Machine
+## 4. Job Status State Machine (rev 2.2.0 — saga-aware)
 
-Statuses (PRD §6.4): `CREATED`, `UPLOAD_PENDING`, `UPLOADED`, `QUEUED`, `PROCESSING`, `SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`.
+Statuses (PRD §6.4 + `DEBITING` added by ADR 004): `CREATED`, `UPLOAD_PENDING`, `UPLOADED`, `DEBITING`, `QUEUED`, `PROCESSING`, `SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`.
 
-Valid transitions **[Proposed — validate in application/domain layer]**:
+Valid transitions **[Proposed — validate in job-service application/domain layer]**:
 
 ```
-CREATED → UPLOAD_PENDING → UPLOADED → QUEUED → PROCESSING → SUCCEEDED
-                │              │          │           │
-                │              │          │           └→ FAILED (→ REFUND ledger entry)
-                │              │          └→ EXPIRED (presign/upload window lapsed)
-                └──────────────┴→ CANCELLED (user-initiated, before processing)
+CREATED → UPLOAD_PENDING → UPLOADED → DEBITING → QUEUED → PROCESSING → SUCCEEDED
+                │              │          │  │      │          │
+                │              │          │  │      │          └→ FAILED (→ REFUND if debited)
+                │              │          │  │      └→ EXPIRED is NOT reachable from QUEUED
+                │              │          │  └→ FAILED (INSUFFICIENT_BALANCE / debit rejected)
+                │              │          └→ EXPIRED happens only before DEBITING (upload window lapsed)
+                │              └───────────┴→ CANCELLED (user-initiated, before debit; refund policy TBD)
 ```
 
-- Terminal states: `SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`.
-- A terminal status must never return to an active status without an explicit compensating operation (PRD §6.4).
+Simplification of the above (authoritative):
+- `DEBITING` is entered only from `UPLOADED`; exits to `QUEUED` (debit OK) or `FAILED` (rejected/unknown-after-reconciliation).
+- `DEBITING` is **non-terminal**: a job stuck in `DEBITING` must be reconciled (retry debit with same key → reconcile via `GET /internal/debits/{job_id}` → refund if orphaned). Stuck `DEBITING` beyond reconciliation window = P2 ops alert.
+- Terminal states: `SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`. A terminal status must never return to an active status without an explicit compensating operation (PRD §6.4).
 - Transition validation lives in the domain layer, not in SQL or handlers.
 
 ## 5. Indexing
@@ -163,17 +185,17 @@ Confirmed by PRD: `users.email` (unique), `refresh_tokens.user_id`, `wallet_ledg
 
 Every index added must appear in a migration with a comment stating the query it serves.
 
-## 6. Transactions & Locking
+## 6. Transactions & Locking (rev 2.2.0 — per-service atomicity + saga)
 
-- **Wallet mutations:** `SELECT ... FOR UPDATE` on the wallet row (pessimistic locking, PRD §3.3/§6.1), then ledger insert + balance update + related writes in **one transaction**.
-- **Confirm flow:** one transaction = idempotency check + wallet debit + ledger row + job status update + outbox insert. Atomicity is the double-spend defense together with the ledger unique constraint.
-- **Refund:** new ledger transaction (`REFUND`, positive amount), never mutation/deletion of the debit.
+- **Wallet mutations (wallet_db, strong):** `SELECT ... FOR UPDATE` on the wallet row (pessimistic locking, PRD §3.3/§6.1), then ledger insert + balance update + outbox insert in **one wallet_db transaction**. This remains the hard double-spend defense together with the ledger unique constraint on `(reference_id, transaction_type)`.
+- **Confirm flow (no longer one global transaction):** job-service calls wallet `/internal/debit` (idempotent by `job_id`) → on success, a **job_db transaction** = job status `QUEUED` + outbox `JobCreated`. Cross-service consistency is saga-based with reconciliation for timeout/unknown outcomes (ARCHITECTURE.md §5). A failed enqueue after successful debit is compensated by an idempotent refund.
+- **Refund:** new ledger transaction (`REFUND`, positive amount) in wallet_db, never mutation/deletion of the debit; idempotent by `job_id` via the same unique constraint.
 - Isolation level: default (`READ COMMITTED`) is sufficient with row locks on wallets — **[Recommendation]**, revisit if invariant tests show anomalies.
-- No long-running transactions around network calls (MinIO/RabbitMQ) — keep transactions DB-local.
+- No long-running transactions around network calls (MinIO/RabbitMQ/other services) — every transaction is DB-local to its owning service.
 
 ## 7. Migration Strategy
 
-- Tool: SQLx migrations (`backend/migrations/`, numbered `YYYYMMDDHHMMSS_name.sql`) — **[Recommendation]**; PRD does not name a tool.
+- Tool: SQLx migrations, per service (`backend/migrations/<service>/`, numbered `YYYYMMDDHHMMSS_name.sql`) — **[Recommendation]**; PRD does not name a tool. Each service migrates only its own database.
 - Migrations are additive-first; destructive changes require a separate expand/contract migration and an ADR.
 - Every migration must be reversible or have a documented forward-fix; rollback procedure documented per [IMPLEMENTATION_PLAN.md](../../docs/operations/IMPLEMENTATION_PLAN.md).
 - CI runs migrations against a fresh PostgreSQL 16 container ([TESTING.md](../../docs/engineering/TESTING.md).
@@ -185,7 +207,9 @@ Every index added must appear in a migration with a comment stating the query it
 3. At most one `DEBIT` ledger row per `job_id`; at most one `REFUND` per `job_id` (unique constraint — final mechanism TBD, §3.4).
 4. Job status transitions follow §4 (domain validation + test).
 5. No duplicate business effect per `processed_messages` key.
-6. Zero negative balance and zero lost credits under concurrency/load tests (PRD §1.3).
+6. Zero negative balance and zero lost credits under concurrency/load tests (PRD §1.3) — now also across the saga path: concurrent confirm + debit timeout + reconciliation must never yield debit-without-job or double-refund.
+7. No job may remain in `DEBITING` past the reconciliation window without an alert (§4); every `DEBITING` job resolves to `QUEUED` or `FAILED`.
+8. Each service's outbox rows are committed in the same transaction as the state change they describe (per-DB, testable).
 
 ## 9. Retention, Backup, Cleanup
 

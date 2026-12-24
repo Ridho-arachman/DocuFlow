@@ -8,7 +8,7 @@
 |---|---|---|
 | Unit | domain rules, use cases with mock ports, state machine | `cargo test`, `mockall` or hand-rolled fakes |
 | Integration | adapters vs real PostgreSQL/RabbitMQ/MinIO in containers | `sqlx` + testcontainers / docker-compose test profile |
-| Contract | API ↔ client expectations | OpenAPI spec tests; consumer-driven checks for webhook payload shape |
+| Contract | API ↔ client expectations; **service ↔ service (rev 2.2.0)** | OpenAPI spec tests; consumer-driven checks for webhook payload shape; **internal API contracts (API.md §10) tested on both sides: wallet `/internal/debit|refund|debits/{id}|tariffs`, job `/internal/jobs/*`** |
 | E2E | full journey via HTTP + real worker | Rust integration tests or Playwright for web UI flows |
 | Load/failure | invariants under concurrency & chaos | `k6`/`oha` for API; scripted failure injection for worker/broker/DB |
 
@@ -31,6 +31,18 @@ CI runs unit + integration on every PR; E2E + load on merge to main / nightly.
 - Every endpoint: happy path, auth failures (401/403 matrix incl. cross-user access → 404), validation failures (422 field details), idempotent replay (same key ⇒ cached response; same key + different body ⇒ conflict), rate-limit response shape.
 - Error codes asserted against the catalog in [ERROR_STATES.md](ERROR_STATES.md) — codes are contract (no drift).
 - BFF variants: `/v1/web/*` vs `/v1/mobile/*` compact payload check.
+
+## 4b. Saga & Cross-Service Tests (rev 2.2.0 — ADR 004)
+
+The money path now spans job-service → wallet-service. Required scenarios (failure injection on the internal HTTP hop):
+
+1. Debit succeeds → job reaches `QUEUED`, outbox `JobCreated` published exactly once in effect.
+2. Debit rejected (insufficient) → job `FAILED(INSUFFICIENT_BALANCE)`, **no** ledger row, no refund.
+3. Debit **timeout/unknown** → job retries with same `job_id` key → reconciles via `GET /internal/debits/{job_id}` → ends `QUEUED` or `FAILED`; never double-debited.
+4. Debit OK but enqueue path broken → compensating refund executes exactly once (`REFUND` unique per `job_id`).
+5. `job.failed` → refund → webhook event chain; duplicate `job.failed` delivery causes no second refund.
+6. Wallet down during confirm → job stays `DEBITING` (alertable), resolves after wallet recovery; no lost credits.
+7. Invariant suite (DATABASE.md §8) runs against wallet_db with concurrent saga storms — 0% discrepancy (PRD §1.3).
 
 ## 5. Worker Testing
 

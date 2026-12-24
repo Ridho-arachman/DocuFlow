@@ -17,6 +17,8 @@
 
 Envelope format: [API.md](../../docs/architecture/API.md) §4.2. `message` never contains stack traces, SQL, paths, tokens, or presigned URLs.
 
+**Internal (service-to-service) errors, rev 2.2.0:** `/internal/v1/*` failures use `INTERNAL_*` codes (`INTERNAL_UPSTREAM_UNAVAILABLE`, `INTERNAL_TARIFF_MISMATCH`, `INTERNAL_RECONCILIATION_REQUIRED`) with the same envelope. They are never exposed through Nginx and never surfaced verbatim to end users — the calling service maps them to public codes above; a wallet unreachable during confirm leaves the job in `DEBITING` until saga reconciliation (ARCHITECTURE.md §5).
+
 ## 2. Job-Level Failure Codes (`jobs.failure_code`)
 
 Coarse, stored in DB; no sensitive detail (PRD §5.7):

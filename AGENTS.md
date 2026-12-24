@@ -7,9 +7,9 @@
 DocuFlow is a prepaid-credit (pay-as-you-go) SaaS for asynchronous document & media processing: image conversion/compression (WebP, resize) and PDF compress/merge, served to Web (MVP), Desktop (Tauri, Phase 2), and Mobile (Phase 3) clients.
 
 - **Stack:** Rust (Axum, SQLx, Tokio, AWS SDK/S3, OpenTelemetry) · PostgreSQL 16 · RabbitMQ · MinIO · Redis (optional/conditional) · Nginx · Prometheus/Grafana/Jaeger · React+TypeScript+Tailwind.
-- **Architecture:** Modular Monolith (Hexagonal / Ports & Adapters); API and worker are separate processes from one codebase and one database — not microservices.
-- **Core invariants:** zero double-spending, balance never negative, immutable append-only ledger, refunds as compensating ledger rows, at-least-once messaging with idempotent consumers.
-- **Current status:** documentation/knowledge-base phase. **No application code exists yet.** Implementation starts at [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) Phase 1 (tasks in [TASKS.md](docs/operations/TASKS.md).
+- **Architecture:** **Microservices with database per service** (owner decision 2026-12-24 — [ADR 004](docs/adr/004-microservices-architecture.md); PRD rev 2.2.0) — five services (`identity`, `wallet`, `job`, `processing`, `notification`) + Nginx edge, one Cargo workspace, no shared domains. Hexagonal/Ports & Adapters applies **within each service**. Supersedes the v2.1.0 Modular Monolith decision.
+- **Core invariants:** zero double-spending, balance never negative, immutable append-only ledger, refunds as compensating ledger rows, at-least-once messaging with idempotent consumers — money-path consistency is now **saga + reconciliation** (ARCHITECTURE.md §5) with hard invariants kept inside wallet_db.
+- **Current status:** knowledge base + dev Docker stack (`deploy/`) done. **No application code exists yet.** Implementation starts at [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) Phase 1 (tasks in [TASKS.md](docs/operations/TASKS.md)).
 
 ## 2. Source-of-Truth Hierarchy
 
@@ -36,8 +36,8 @@ Load **only** the documents relevant to your task. Do not read the whole knowled
 | Database / migration change | [DATABASE.md](docs/architecture/DATABASE.md), [SECURITY.md](docs/engineering/SECURITY.md), [TESTING.md](docs/engineering/TESTING.md) |
 | API endpoint change | [API.md](docs/architecture/API.md), [SECURITY.md](docs/engineering/SECURITY.md), [TESTING.md](docs/engineering/TESTING.md), [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) |
 | UI / frontend change | [DESIGN_SYSTEM.md](docs/product/DESIGN_SYSTEM.md), [APP_FLOW.md](docs/product/APP_FLOW.md), [RESPONSIVE.md](docs/engineering/RESPONSIVE.md) |
-| File upload / processing / worker | [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) §6–9, [DATABASE.md](docs/architecture/DATABASE.md) §3.7–3.8, [PERFORMANCE.md](docs/engineering/PERFORMANCE.md), [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) |
-| Credit / wallet / ledger / top-up | [PRD.md](docs/product/PRD.md) §4.1/§6.4, [DATABASE.md](docs/architecture/DATABASE.md) §3.3–3.6, [API.md](docs/architecture/API.md), [SECURITY.md](docs/engineering/SECURITY.md), [COST_AND_RATE_LIMITS.md](docs/operations/COST_AND_RATE_LIMITS.md) |
+| File upload / processing / worker | [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) §4–§7, [DATABASE.md](docs/architecture/DATABASE.md) §3.7–3.8, [PERFORMANCE.md](docs/engineering/PERFORMANCE.md), [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) |
+| Credit / wallet / ledger / top-up / saga | [ADR 004](docs/adr/004-microservices-architecture.md), [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) §5, [PRD.md](docs/product/PRD.md) §4.1/§6.4, [DATABASE.md](docs/architecture/DATABASE.md) §3.3–3.6, [API.md](docs/architecture/API.md) §10, [SECURITY.md](docs/engineering/SECURITY.md), [COST_AND_RATE_LIMITS.md](docs/operations/COST_AND_RATE_LIMITS.md) |
 | Auth / session / RBAC | [SECURITY.md](docs/engineering/SECURITY.md), [DATABASE.md](docs/architecture/DATABASE.md) §3.1–3.2, [APP_FLOW.md](docs/product/APP_FLOW.md) §2 |
 | Webhooks / SSE / real-time | [API.md](docs/architecture/API.md) §8, [SECURITY.md](docs/engineering/SECURITY.md) §7, [ERROR_STATES.md](docs/engineering/ERROR_STATES.md) |
 | Infra / deploy / env / secrets | [ENV.md](docs/engineering/ENV.md), [TRD.md](docs/architecture/TRD.md) §5–8, [SECURITY.md](docs/engineering/SECURITY.md) §9 |
@@ -68,12 +68,15 @@ Full directory: [PRD.md](docs/product/PRD.md) · [ARCHITECTURE.md](docs/architec
 - No new dependency or infrastructure service without justification (PR/ADR).
 - Config values (limits, TTLs, retries) come from env config per [ENV.md](docs/engineering/ENV.md), not hardcoded.
 
-## 6. Architecture Restrictions
+## 6. Architecture Restrictions (rev 2.2.0 — microservices per ADR 004)
 
-- Do not split into microservices, add databases per service, introduce Kafka/gRPC/CQRS/event sourcing/K8s — all deferred by [PRD.md](docs/product/PRD.md) §6.3 without measured triggers.
-- Do not process files inside HTTP requests; all processing goes through the queue → worker path.
+- The five-service split is the decision — do not re-consolidate, add a sixth service, or split further without an ADR.
+- **Database per service is absolute:** a service never reads/writes another service's tables, and no cross-DB joins. Data crosses boundaries only via internal APIs (API.md §10) or events (ARCHITECTURE.md §4.2).
+- No shared business domain: `crates/common` holds transport types only; no crate may import another service's crate.
+- Do not introduce Kafka/gRPC/CQRS/event sourcing/K8s/mTLS without measured triggers ([PRD.md](docs/product/PRD.md) §6.3 habits; ADR 004 defers mTLS).
+- Do not process files inside HTTP requests; all processing goes through queue → processing service.
 - Do not make core functionality depend on Redis before the PRD §9 decision.
-- Keep API and worker on one codebase, one domain model, one database.
+- Money paths must follow the saga rules (idempotent by `job_id`, reconcile-on-timeout, refund-as-new-row) — never attempt cross-service "atomic" transactions; they do not exist.
 
 ## 7. Security Restrictions
 

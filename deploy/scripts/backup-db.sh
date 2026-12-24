@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# DocuFlow — local dev database backup.
-# Dumps PostgreSQL from the running compose stack into deploy/backups/ (gzip, keep last 7).
+# DocuFlow — local dev database backup (microservices: one dump per service DB).
+# Dumps all five databases from the running compose stack into deploy/backups/<stamp>/ (gzip, keep last 7 stamps).
 #
-# PRODUCTION NOTE (checklist item 2: off-site backup):
+# PRODUCTION NOTE (checklist: off-site backup):
 #   Never keep the only backup on the same server. Schedule via cron and sync
 #   off-box, e.g.:
 #     17 3 * * *  /path/to/deploy/scripts/backup-db.sh && \
@@ -15,16 +15,20 @@ cd "$(dirname "$0")/.."
 # Load dev env for credentials (never committed).
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 : "${POSTGRES_USER:?POSTGRES_USER not set — create deploy/.env from .env.example}"
-: "${POSTGRES_DB:?POSTGRES_DB not set}"
 
-OUT_DIR="backups"
+DBS="identity_db wallet_db job_db processing_db notification_db"
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
-OUT_FILE="$OUT_DIR/docuflow-$STAMP.sql.gz"
-
+OUT_DIR="backups/$STAMP"
 mkdir -p "$OUT_DIR"
-docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" | gzip > "$OUT_FILE"
 
-# Keep the 7 most recent dumps.
-ls -1t "$OUT_DIR"/docuflow-*.sql.gz 2>/dev/null | tail -n +8 | xargs -r rm -f
+for DB in $DBS; do
+  docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$DB" | gzip > "$OUT_DIR/$DB.sql.gz"
+  echo "OK: $OUT_DIR/$DB.sql.gz ($(du -h "$OUT_DIR/$DB.sql.gz" | cut -f1))"
+done
 
-echo "OK: $OUT_FILE ($(du -h "$OUT_FILE" | cut -f1))"
+# Keep the 7 most recent backup sets.
+ls -1dt backups/*/ 2>/dev/null | tail -n +8 | xargs -r rm -rf
+
+echo "Done. Restore example:"
+echo "  gunzip -c $OUT_DIR/wallet_db.sql.gz | docker compose exec -T postgres psql -U $POSTGRES_USER -d wallet_db"

@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
-# DocuFlow — multi-stage Rust image for BOTH api and worker binaries.
-# Selected binary via build arg DOCUFLOW_BIN (api|worker), set in docker-compose.yml.
+# DocuFlow — multi-stage Rust image for ALL microservice binaries (ADR 004).
+# Selected binary via build arg DOCUFLOW_BIN (identity|wallet|job|processing|notification),
+# set per service in docker-compose.yml.
 # Requires the backend Cargo workspace (TASKS.md T-010) to exist before building;
 # in the compose file these services are gated behind the `apps` profile.
 

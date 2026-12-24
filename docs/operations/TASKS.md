@@ -1,8 +1,10 @@
 # TASKS.md — DocuFlow Task Breakdown
 
-> Derived from [PRD.md](../../docs/product/PRD.md) §7 and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). **All tasks are `TODO`** — no application code exists yet, so nothing may be marked DONE (evidence rule: [CODE_STYLE.md](../../docs/engineering/CODE_STYLE.md) §8). Statuses: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
+> Derived from [PRD.md](../../docs/product/PRD.md) rev 2.2.0 §7 and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). **All tasks are `TODO`** except where noted — no application code exists yet, so nothing may be marked DONE (evidence rule: [CODE_STYLE.md](../../docs/engineering/CODE_STYLE.md) §8). Statuses: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 >
 > Blocking `TBD` decisions are tracked as tasks T-001…T-004; dependent tasks list them under Dependencies.
+>
+> **ADR 004 (microservices) impact on task scope:** T-010 = five service crates + `crates/common` (not api/worker binaries); T-012 = per-service DB migrations (identity_db, wallet_db, job_db, processing_db, notification_db); T-021/T-022/T-024 = wallet invariants inside wallet_db + saga tests; T-033 = confirm via saga (DEBITING state, internal debit, reconcile-on-timeout); T-036…T-039 = processing as its own service reporting through the job internal API; T-050…T-057 unchanged (clients only talk to the Nginx edge); T-064 includes cross-service tracing; T-068 re-baselines confirm P99 with the debit hop. Details: IMPLEMENTATION_PLAN.md "Revision 2.2.0 Impact".
 
 ## Phase 0 — Decisions & Prerequisites
 
@@ -18,7 +20,7 @@
 
 | ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| T-010 | Cargo workspace skeleton (domain/application/adapters/observability/api/worker) | P0 | — | Builds; dependency direction enforced (CI check); no infra imports in domain | TODO |
+| T-010 | Cargo workspace skeleton: 5 service crates (identity/wallet/job/processing/notification, each with internal domain/application/adapters modules) + crates/common + apps binaries (ADR 004) | P0 | — | Builds; per-service DB URL config boots; dependency direction enforced (CI check); no infra imports in any service `domain`; no cross-service crate imports | TODO |
 | T-011 | docker-compose: PostgreSQL 16, RabbitMQ, MinIO, optional Redis profile | P0 | — | `docker compose up` gives working local stack | IN_PROGRESS — stack authored in `deploy/` (compose + multi-stage non-root Dockerfile + backup script + README checklist); live `up` not yet verified (daemon off at authoring time); `apps` profile pending T-010 |
 | T-012 | Migrations: users, refresh_tokens, wallets (+ wallet row at registration) | P0 | T-010, T-011 | Migration runs clean on fresh DB; reversible or forward-fix documented | TODO |
 | T-013 | Auth: register, login, refresh rotation, logout (Argon2id, HttpOnly cookie web) | P0 | T-012, T-001 | Unit+integration tests pass; reuse detection works | TODO |

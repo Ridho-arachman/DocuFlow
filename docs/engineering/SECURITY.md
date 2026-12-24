@@ -65,6 +65,17 @@
 ### Inbound (payment provider → DocuFlow)
 - TBD with provider (PRD §9). Requirements when chosen: signature verification, timestamp/replay protection, idempotent handling of provider retries.
 
+## 7b. Internal Service Authentication (rev 2.2.0 — ADR 004)
+
+With five services, service-to-service traffic is a new trust boundary:
+
+1. `/internal/v1/*` endpoints are reachable **only** on the compose/service network — Nginx returns 403 for `/internal/` from outside (deploy/nginx/nginx.conf).
+2. Every internal call carries `X-Internal-Token` (shared secret from ENV.md `DOCUFLOW_INTERNAL_TOKEN`). Dev: one value for all pairs. Production: **per-caller tokens with rotation** — required before paid users.
+3. Public JWTs are validated locally by each service (stateless; shared `DOCUFLOW_JWT_SECRET`, issuer = identity). A service never calls identity per-request.
+4. Internal endpoints are idempotent by design: money calls keyed by `job_id` (wallet ledger unique constraint), status calls guarded by the job state machine (DATABASE.md §4).
+5. Never log `X-Internal-Token`, `DOCUFLOW_JWT_SECRET`, or presigned URLs.
+6. mTLS between services: **deferred** until evidence (ADR 004); network isolation + token is the MVP control.
+
 ## 8. Rate Limiting & Abuse Prevention
 
 - Nginx edge: token bucket (Redis-backed) with **different limits per platform** and per endpoint class (PRD §3.3). Auth endpoints get the strictest limits.

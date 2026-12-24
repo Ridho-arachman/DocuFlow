@@ -57,7 +57,7 @@ User drops file ──► init ──► presigned PUT to MinIO ──► confir
 
 1. **Init** — client sends `filename, mime_type, size_bytes, operation`. Server validates operation, size/format limits (TBD), balance sufficiency. Insufficient balance ⇒ 402 `INSUFFICIENT_BALANCE` with cost shown; user routed to top-up. Success ⇒ `job_id` + `presigned_upload_url` (5 min), job `UPLOAD_PENDING`.
 2. **Direct upload** — browser PUTs binary to MinIO `raw-uploads`; UI shows upload progress (XHR/fetch stream). Upload failure/expiry ⇒ retry init or let job go `EXPIRED` (§7).
-3. **Confirm** — `POST .../jobs/{job_id}/confirm` + `Idempotency-Key`. Server verifies object in MinIO, then atomically: debit credits → `DEBIT` ledger row → job `QUEUED` → outbox `JobCreated`. UI balance updates immediately.
+3. **Confirm** — `POST .../jobs/{job_id}/confirm` + `Idempotency-Key`. Job service verifies the object in MinIO, moves the job to `DEBITING`, then calls wallet-service `/internal/debit` (idempotent by `job_id`; saga per ADR 004). Debit OK → job `QUEUED` + outbox `JobCreated`; rejected → `FAILED(INSUFFICIENT_BALANCE)` with no charge; timeout → retry + reconcile (user sees the job briefly in `DEBITING`). UI balance updates after the debit hop resolves.
 4. **Enqueue** — outbox poller publishes to RabbitMQ; worker picks up (job `PROCESSING`).
 5. **Processing & progress** — worker streams progress; client sees updates via SSE (`job.progress`, `job.status`) or polling fallback. UI: ProgressTracker with stage labels.
 6. **Result** — worker uploads to `processed-files`, job `SUCCEEDED`. UI shows download button → `POST .../jobs/{job_id}/download-url` → short-lived presigned GET (ownership-checked) → file saved (Desktop: auto-save + OS notification, Phase 2).

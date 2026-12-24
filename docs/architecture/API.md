@@ -1,11 +1,26 @@
-# API.md — DocuFlow HTTP API
+# API.md — DocuFlow HTTP API (rev 2.2.0 — microservices)
 
-> Confirmed base rules from [PRD.md](../../docs/product/PRD.md) §3.3, §4.2. Envelope shapes and details not fixed by the PRD are marked **[Recommendation]** or `TBD`.
+> Confirmed base rules from [PRD.md](../product/PRD.md) §3.3, §4.2; service split per [ADR 004](../adr/004-microservices-architecture.md). Envelope shapes and details not fixed by the PRD are marked **[Recommendation]** or `TBD`.
+
+## 0. Service Routing (rev 2.2.0)
+
+There is no single API process anymore. Nginx (edge) routes public paths to the owning service:
+
+| Path prefix | Service | Port (internal) |
+|---|---|---|
+| `/v1/auth/*` | identity | 8081 |
+| `/v1/{platform}/wallet/*`, `/v1/{platform}/ledger/*` | wallet | 8082 |
+| `/v1/{platform}/jobs/*` (incl. SSE `/events`) | job | 8083 |
+| `/v1/{platform}/webhooks/*` | notification | 8084 |
+| `/v1/admin/tariffs/*` | wallet | 8082 |
+| `/internal/v1/*` | **not published** — service-to-service only (compose network + `X-Internal-Token`) | per service |
+
+BFF platform routes (`/v1/web|mobile|desktop/*`) are kept as path segments handled by the owning service.
 
 ## 1. Conventions
 
-- **Base path:** `/v1`. Versioning is by URL path prefix (`/v1/...`); breaking changes require `/v2` — never break `/v1` silently (compatibility rule §9).
-- **BFF routing:** platform-specific routes: `/v1/web/*`, `/v1/mobile/*`, `/v1/desktop/*`. Same underlying use cases; payloads differ per platform (mobile gets compact payloads — PRD §4.3C). Avoid a separate BFF service before payloads/flows genuinely diverge (PRD §6.1).
+- **Base path:** `/v1` (public, via Nginx) and `/internal/v1` (service-to-service). Versioning is by URL path prefix; breaking changes require `/v2` — never break `/v1` silently (compatibility rule §9).
+- **BFF routing:** platform-specific routes: `/v1/web/*`, `/v1/mobile/*`, `/v1/desktop/*`. Same underlying use cases; payloads differ per platform (mobile gets compact payloads — PRD §4.3C).
 - **Content type:** `application/json` unless uploading (presigned PUT to MinIO) or SSE (`text/event-stream`).
 - **Correlation:** every request carries/returns `X-Correlation-ID` (injected by Nginx; echoed in responses and error bodies — **[Recommendation]**).
 - **Auth:** JWT bearer (access) for API auth; web additionally uses HttpOnly refresh cookie + CSRF token. Details in [SECURITY.md](../../docs/engineering/SECURITY.md).
@@ -138,6 +153,28 @@ GET /v1/web/ledger?limit=50&cursor=<opaque>
 4. Mobile compact payloads (`/v1/mobile/*`) may omit fields but must never change field meanings.
 5. OpenAPI spec generated/maintained from handlers; CI fails if spec drifts — **[Recommendation]** (tool choice in [TRD.md](TRD.md).
 
-## 10. Related Documents
+## 10. Internal Service APIs (rev 2.2.0 — ADR 004)
+
+Exposed only on the compose network (never via Nginx). Auth: shared `X-Internal-Token` header (per-caller secret, see ENV.md) + correlation/trace headers propagated. Bodies use the same error envelope (§4.2) with `code` values prefixed `INTERNAL_*` in [ERROR_STATES.md](../engineering/ERROR_STATES.md).
+
+### wallet (port 8082)
+| Route | Caller | Purpose |
+|---|---|---|
+| `POST /internal/v1/debit` | job | Debit `amount` for `job_id`. Body: `{user_id, job_id, amount, operation_code}`. Idempotent by `job_id` (ledger unique constraint). Response: `{debited: bool, balance, reason?}`. 402-mapped `INSUFFICIENT_BALANCE` on rejection. |
+| `POST /internal/v1/refund` | job | Refund `job_id` (compensation / permanent failure). Idempotent by `job_id`. |
+| `GET /internal/v1/debits/{job_id}` | job | Reconciliation: was this job debited? `{debited, balance?}` — used on debit-call timeout (unknown outcome). |
+| `GET /internal/v1/tariffs` | job | Current tariff per operation code (job displays cost at init; wallet re-validates amount at debit). |
+
+### job (port 8083)
+| Route | Caller | Purpose |
+|---|---|---|
+| `GET /internal/v1/jobs/{job_id}` | processing, wallet-ops | Status/result read for reconciliation and DLQ replay checks. |
+| `POST /internal/v1/jobs/{job_id}/progress` | processing | Progress update (relayed to client SSE). Body: `{stage, percent}`. |
+| `POST /internal/v1/jobs/{job_id}/result` | processing | Mark `SUCCEEDED` + `result_object_key`. |
+| `POST /internal/v1/jobs/{job_id}/fail` | processing | Mark `FAILED` + `failure_code`; triggers refund path via `job.failed` event. |
+
+Rules: internal endpoints are idempotent-safe by design (money: `job_id` keys; status: state-machine guarded). Internal calls use timeout + bounded retry + circuit breaker (client side, job-service and processing). Contract tests for every internal endpoint: [TESTING.md](../engineering/TESTING.md).
+
+## 11. Related Documents
 
 [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](../../docs/engineering/SECURITY.md) · [ERROR_STATES.md](../../docs/engineering/ERROR_STATES.md) · [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md) · [DATABASE.md](DATABASE.md) · [TESTING.md](../../docs/engineering/TESTING.md)

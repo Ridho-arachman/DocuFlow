@@ -7,7 +7,7 @@
 | Metric | Target | Measurement rule |
 |---|---|---|
 | Financial integrity under load | 0% balance discrepancy (no lost/double credits, no negative balance) | invariant + concurrency + failure-injection tests |
-| Confirm endpoint latency | P99 < 150 ms | metadata validation + DB transaction + outbox insert only; **excludes** binary upload time and file processing |
+| Confirm endpoint latency | P99 < 150 ms | metadata validation + wallet debit hop + job_db transaction + outbox insert (rev 2.2.0 measurement set — re-baseline in T-068); **excludes** binary upload time and file processing |
 | Core API availability | ≥ 99.9% | measurement window, maintenance exclusions, and method: **TBD** (must be agreed, PRD §6.5) |
 | Rust binary RAM | < 150 MB **per application binary** (API, worker measured separately) | validated under representative load; NOT the whole Docker stack (PostgreSQL/RabbitMQ/MinIO/observability excluded from this budget) |
 
