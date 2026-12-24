@@ -1,0 +1,117 @@
+# TASKS.md — DocuFlow Task Breakdown
+
+> Derived from [PRD.md](docs/product/PRD.md) §7 and [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md). **All tasks are `TODO`** — no application code exists yet, so nothing may be marked DONE (evidence rule: [CODE_STYLE.md](docs/engineering/CODE_STYLE.md) §8). Statuses: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
+>
+> Blocking `TBD` decisions are tracked as tasks T-001…T-004; dependent tasks list them under Dependencies.
+
+## Phase 0 — Decisions & Prerequisites
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-001 | Decide password policy + JWT/refresh TTLs | P0 | — | Values recorded in SECURITY.md §1 and ENV.md; ADR optional | TODO |
+| T-002 | Decide Redis adoption for MVP (rate limit / SSE fan-out / cache) | P0 | — | Decision recorded; fallback behavior documented in SECURITY.md §8, API.md §8 | TODO |
+| T-003 | Decide file limits: max size, batch size, allowed formats, per-job CPU/mem | P0 | — | Values in COST_AND_RATE_LIMITS.md §3; implemented as config with defaults | TODO |
+| T-004 | Decide deployment target, infra budget, RPO/RTO | P1 | — | Recorded in PERFORMANCE/TESTING/ENV docs; staging plan possible | TODO |
+| T-005 | Author `.env.example` + config loader with boot validation | P0 | T-001 | App fails fast naming missing vars; values never logged | TODO |
+
+## Phase 1 — Foundation (Week 1)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-010 | Cargo workspace skeleton (domain/application/adapters/observability/api/worker) | P0 | — | Builds; dependency direction enforced (CI check); no infra imports in domain | TODO |
+| T-011 | docker-compose: PostgreSQL 16, RabbitMQ, MinIO, optional Redis profile | P0 | — | `docker compose up` gives working local stack | TODO |
+| T-012 | Migrations: users, refresh_tokens, wallets (+ wallet row at registration) | P0 | T-010, T-011 | Migration runs clean on fresh DB; reversible or forward-fix documented | TODO |
+| T-013 | Auth: register, login, refresh rotation, logout (Argon2id, HttpOnly cookie web) | P0 | T-012, T-001 | Unit+integration tests pass; reuse detection works | TODO |
+| T-014 | RBAC middleware (user/admin) + ownership scoping | P0 | T-013 | Cross-user access returns 404; admin routes gated | TODO |
+| T-015 | Observability bootstrap: tracing, metrics, correlation ID, /healthz /readyz | P1 | T-010 | Correlation ID flows request→log; health endpoints wired | TODO |
+| T-016 | CI pipeline: fmt, clippy -D warnings, test, build, dependency scan | P0 | T-010 | PRs gated; scan reports clean | TODO |
+| T-017 | ADRs: 001-outbox, 002-saga/refund, 003-module-boundaries | P1 | T-010 | ADRs merged in docs/adr/ | TODO |
+
+## Phase 2 — Wallet & Financial Correctness (Week 2)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-020 | Migrations: wallet_ledger (monthly partitioned), idempotency_keys | P0 | T-012 | Partition routing verified; constraints present | TODO |
+| T-021 | Ledger dedup constraint design (partitioned-table unique problem) + ADR | P0 | T-020 | Mechanism chosen & documented (DATABASE.md §3.4 updated); tests prove no double DEBIT/REFUND per job | TODO |
+| T-022 | Use cases: top-up (simulated), debit, refund with FOR UPDATE locking | P0 | T-020 | Atomic transactions; refunds are new rows; unit tests with fake ports | TODO |
+| T-023 | Idempotency middleware: (user, operation, key) scope + cached replay | P0 | T-022 | Replay returns cached response; key+body mismatch ⇒ 409 | TODO |
+| T-024 | Invariant & concurrency test suite (balance ≥ 0, sum(ledger)==balance, race storms) | P0 | T-022 | Zero discrepancy under concurrent load test; wired into CI | TODO |
+
+## Phase 3 — Upload & Async Processing (Week 3)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-030 | Migrations: jobs, outbox_events, processed_messages | P0 | T-020 | Clean migration; indexes per DATABASE.md §5 | TODO |
+| T-031 | MinIO adapter: presigned PUT/GET, HEAD verify, UUID object keys | P0 | T-011, T-003 | Upload/download URLs work; client filenames never used as keys | TODO |
+| T-032 | Job state machine in domain (transitions + terminal rules) | P0 | T-030 | All valid/invalid transitions unit-tested | TODO |
+| T-033 | endpoints: jobs/init, jobs/{id}/confirm (atomic debit+outbox), job status read | P0 | T-031, T-032, T-023 | E2E: init→upload→confirm charges exactly once | TODO |
+| T-034 | Outbox poller: publish PENDING → RabbitMQ, mark PUBLISHED | P0 | T-033 | Crash between publish/mark ⇒ duplicate tolerated by consumer | TODO |
+| T-035 | RabbitMQ topology + DLQ + retry (3× staged backoff) | P0 | T-034 | Exhausted retries land in DLQ + JobFailed emitted | TODO |
+| T-036 | Worker core: consume → dedupe (processed_messages) → download → process → upload → status | P0 | T-035, T-031 | All 4 operation codes process sample fixtures correctly | TODO |
+| T-037 | File validation: magic bytes, MIME allowlist, size/dimension caps | P0 | T-036, T-003 | Spoofed/oversize files rejected with correct failure codes | TODO |
+| T-038 | Failure path: JobFailed → refund use case (exactly one REFUND per job) | P0 | T-036, T-022 | Failure injection ⇒ refund recorded once, job FAILED | TODO |
+| T-039 | lopdf vs Ghostscript compression spike + ADR | P1 | T-036 | Decision recorded with sample evidence; limits fed to T-003 | TODO |
+| T-040 | Worker crash/restart + graceful shutdown tests | P1 | T-036 | No double effect, no lost message on kill mid-job | TODO |
+
+## Phase 4 — Web MVP (Week 4)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-050 | Web scaffold: React+TS+Tailwind, design tokens per DESIGN_SYSTEM.md | P0 | T-016 | Lint/build green; tokens enforced (no hex literals) | TODO |
+| T-051 | Auth UI: register/login/logout, CSRF + cookie flow | P0 | T-050, T-013 | Session persists per platform rules; logout revokes | TODO |
+| T-052 | Dashboard: BalanceCard, top-up panel (simulated), ledger table | P0 | T-051, T-022 | Balance updates after top-up; ledger paginates | TODO |
+| T-053 | Upload flow UI: dropzone, presigned PUT with progress, confirm | P0 | T-052, T-033 | Full journey works in browser; errors per ERROR_STATES.md §8 | TODO |
+| T-054 | SSE progress + polling fallback + job history/detail UI | P1 | T-053 | Status live-updates; degrades silently when SSE drops | TODO |
+| T-055 | Download flow: ownership-checked presigned download URL | P0 | T-054, T-031 | Only owner can fetch; URL expires | TODO |
+| T-056 | OpenAPI spec + generated client types | P1 | T-033 | CI fails on spec drift; client uses generated types | TODO |
+| T-057 | Responsive implementation per RESPONSIVE.md | P1 | T-050 | Breakpoint behaviors verified at 320/768/1280px | TODO |
+
+## Phase 5 — Security & Operations (Week 5)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-060 | Webhook config API + HMAC-SHA256 signed delivery + retries + delivery log | P0 | T-035 | Receiver verifies signature; duplicate events safe | TODO |
+| T-061 | SSRF validation for webhook targets (DNS pinning, private-range block) | P0 | T-060 | Test suite incl. rebinding case passes | TODO |
+| T-062 | Nginx config: TLS, CORS allowlist, X-Correlation-ID, rate limits (values per T-002/T-003) | P0 | T-011, T-002 | 429 + Retry-After observed; correlation ID end-to-end | TODO |
+| T-063 | Admin: tariff management + audit log | P1 | T-022 | Tariff change affects new confirms only; audited | TODO |
+| T-064 | Observability completion: dashboards, symptom alerts, SLI definitions | P0 | T-015 | Grafana dashboards + alerts for latency/errors/queue/DLQ | TODO |
+| T-065 | Backup automation (encrypted) + restore drill with evidence | P0 | T-011 | Restore tested; RPO/RTO recorded (per T-004) | TODO |
+| T-066 | CI/CD deploy + documented rollback procedure | P0 | T-016, T-004 | Staging deploy + rollback executed | TODO |
+| T-067 | Security suite: authz matrix, token abuse, secret-leak log scan, container scan | P0 | T-051, T-061 | All pass in CI; checklist signed off | TODO |
+| T-068 | Load test: financial-integrity storm + latency baseline (fills PERFORMANCE TBDs) | P0 | T-033, T-053 | 0% discrepancy; P99 confirm < 150 ms verified; numbers recorded | TODO |
+
+## Phase 6 — Hardening & Release Candidate (Week 6)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-070 | Failure-path tests: broker outage, DB failover, DLQ flood, worker crash matrix | P0 | T-040, T-034 | No lost jobs, no double financial effects | TODO |
+| T-071 | Retention/cleanup implementation per decided policy (or documented placeholder if TBD) | P1 | T-003/T-004 outputs | Expiry sweeper works; policy recorded | TODO |
+| T-072 | Security review + pen-test-style pass on MVP surface | P0 | T-067 | Findings fixed or accepted with ADR | TODO |
+| T-073 | Staging deployment + rollback drill + runbooks | P0 | T-066 | Drill documented; runbooks merged | TODO |
+| T-074 | Knowledge-base consistency audit vs implemented reality | P1 | all above | Docs match code; CHANGELOG current | TODO |
+| T-075 | Release candidate tag + first CHANGELOG release entry | P0 | T-070…T-074 | Tagged release; PRD §8 DoD fully satisfied | TODO |
+
+## Phase 2 (Project) — Desktop (post-MVP)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-080 | Tauri scaffold reusing shared UI + Rust bridge | P2 | MVP RC | App builds; auth via keychain | TODO |
+| T-081 | Batch folder processing, max 3 parallel presigned uploads | P2 | T-080, T-031 | 20-file batch: correct per-file billing, no duplicate debits | TODO |
+| T-082 | Auto-save results + native OS notifications | P2 | T-081 | Files saved to chosen folder; notification fires | TODO |
+
+## Phase 3 (Project) — Mobile (post-desktop decision)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-090 | Choose framework (Flutter vs RN/Expo) — resolves PRD §9 TBD | P3 | MVP stable | Decision recorded; PRD §9 updated by owner | TODO |
+| T-091 | Mobile app: secure storage auth, camera/gallery, compress/scan-to-PDF, compact BFF | P3 | T-090, T-056 | Journeys per APP_FLOW on device; data-saving payloads verified | TODO |
+
+## Growth Phase (evidence-gated — do not start without measured trigger)
+
+| ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| T-100 | Evaluate Redis mandatory / CDN / read replicas / autoscaling / K8s / extraction | P4 | production metrics | Decision doc per item with metric evidence | TODO |
+
+## Related Documents
+
+[IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) · [PRD.md](docs/product/PRD.md) · [AGENTS.md](AGENTS.md) · [CHANGELOG.md](CHANGELOG.md)
