@@ -1,6 +1,6 @@
 # TASKS.md — DocuFlow Task Breakdown
 
-> Derived from [PRD.md](docs/product/PRD.md) §7 and [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md). **All tasks are `TODO`** — no application code exists yet, so nothing may be marked DONE (evidence rule: [CODE_STYLE.md](docs/engineering/CODE_STYLE.md) §8). Statuses: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
+> Derived from [PRD.md](../../docs/product/PRD.md) §7 and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). **All tasks are `TODO`** — no application code exists yet, so nothing may be marked DONE (evidence rule: [CODE_STYLE.md](../../docs/engineering/CODE_STYLE.md) §8). Statuses: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 >
 > Blocking `TBD` decisions are tracked as tasks T-001…T-004; dependent tasks list them under Dependencies.
 
@@ -19,7 +19,7 @@
 | ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
 | T-010 | Cargo workspace skeleton (domain/application/adapters/observability/api/worker) | P0 | — | Builds; dependency direction enforced (CI check); no infra imports in domain | TODO |
-| T-011 | docker-compose: PostgreSQL 16, RabbitMQ, MinIO, optional Redis profile | P0 | — | `docker compose up` gives working local stack | TODO |
+| T-011 | docker-compose: PostgreSQL 16, RabbitMQ, MinIO, optional Redis profile | P0 | — | `docker compose up` gives working local stack | IN_PROGRESS — stack authored in `deploy/` (compose + multi-stage non-root Dockerfile + backup script + README checklist); live `up` not yet verified (daemon off at authoring time); `apps` profile pending T-010 |
 | T-012 | Migrations: users, refresh_tokens, wallets (+ wallet row at registration) | P0 | T-010, T-011 | Migration runs clean on fresh DB; reversible or forward-fix documented | TODO |
 | T-013 | Auth: register, login, refresh rotation, logout (Argon2id, HttpOnly cookie web) | P0 | T-012, T-001 | Unit+integration tests pass; reuse detection works | TODO |
 | T-014 | RBAC middleware (user/admin) + ownership scoping | P0 | T-013 | Cross-user access returns 404; admin routes gated | TODO |
@@ -114,4 +114,4 @@
 
 ## Related Documents
 
-[IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) · [PRD.md](docs/product/PRD.md) · [AGENTS.md](AGENTS.md) · [CHANGELOG.md](CHANGELOG.md)
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · [PRD.md](../../docs/product/PRD.md) · [AGENTS.md](../../AGENTS.md) · [CHANGELOG.md](CHANGELOG.md)

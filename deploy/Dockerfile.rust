@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1
+# DocuFlow — multi-stage Rust image for BOTH api and worker binaries.
+# Selected binary via build arg DOCUFLOW_BIN (api|worker), set in docker-compose.yml.
+# Requires the backend Cargo workspace (TASKS.md T-010) to exist before building;
+# in the compose file these services are gated behind the `apps` profile.
+
+ARG RUST_VERSION=1.85-slim-bookworm
+ARG RUNTIME_VERSION=bookworm-slim
+
+# ---------- Stage 1: builder ----------
+FROM rust:${RUST_VERSION} AS builder
+ARG DOCUFLOW_BIN
+WORKDIR /build
+
+# Copy manifests first to maximize layer-cache hits on dependency rebuilds.
+# NOTE: Cargo.lock is committed per CODE_STYLE.md; adjust this COPY block when
+# workspace members change (ARCHITECTURE.md §2).
+COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/crates ./crates
+COPY backend/apps ./apps
+
+# BuildKit cache mounts keep the cargo registry + target dir across rebuilds
+# without bloating image layers (keeps the build "ringan").
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked --bin "$DOCUFLOW_BIN" && \
+    cp "target/release/$DOCUFLOW_BIN" /docuflow-app
+
+# ---------- Stage 2: runtime (slim, non-root) ----------
+FROM debian:${RUNTIME_VERSION}
+
+# ca-certificates: outbound TLS (MinIO/RabbitMQ/webhooks). curl: healthcheck only.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Dedicated non-root user — checklist item 1 (container security).
+RUN groupadd --system docuflow \
+    && useradd --system --gid docuflow --no-create-home --shell /usr/sbin/nologin docuflow
+
+COPY --from=builder /docuflow-app /usr/local/bin/docuflow-app
+
+# Secrets are injected at RUNTIME via compose environment (never baked in —
+# checklist item 1.3). Nothing sensitive belongs in this image.
+USER docuflow
+WORKDIR /app
+
+# api listens on 8080 (ENV.md DOCUFLOW_API_ADDR). Worker exposes no HTTP port.
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/local/bin/docuflow-app"]
