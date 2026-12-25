@@ -12,7 +12,7 @@ Legend: ✅ in place (design/config) · 📋 planned (tasked, no code yet) · �
 
 | Pattern | Status | Where / action | Cost |
 |---|---|---|---|
-| API Gateway | ✅ | Nginx edge `deploy/nginx/nginx.conf` (per-service routing, `/internal/*` 403) | free |
+| API Gateway | ✅ | Nginx edge `docker/nginx/nginx.conf` (per-service routing, `/internal/*` 403) | free |
 | Reverse Proxy / TLS | ✅ config / 📋 prod TLS | README §6.5 | free |
 | Load Balancing | ✅ | Nginx upstreams; `docker compose up --scale processing=N` | free |
 | Rate Limiting | ✅ dev bucket / 📋 prod values | nginx `limit_req`; prod = Redis token bucket when T-002 decides; values TBD (COST_AND_RATE_LIMITS §4) | free |
@@ -84,7 +84,7 @@ Legend: ✅ in place (design/config) · 📋 planned (tasked, no code yet) · �
 | Pattern | Status | Where / action | Cost |
 |---|---|---|---|
 | CI/CD | 📋 | GitHub Actions (free for public repos): T-016 pipeline, T-066 deploy+rollback | free |
-| Docker multi-stage non-root | ✅ | `deploy/Dockerfile.rust` (Lead-locked RUST_VERSION 1.85) | free |
+| Docker multi-stage non-root | ✅ | `Dockerfile` (Lead-locked RUST_VERSION 1.85) | free |
 | Build caching | ✅ | BuildKit cache mounts | free |
 | Rollbacks | 📋 | documented procedure + drills (T-066/T-073) | free |
 | IaC / Terraform | ⏸️ | deployment target TBD (T-004). Free options: OpenTofu (OSS) / Terraform; only once a real cloud/VPS provider is chosen | free |

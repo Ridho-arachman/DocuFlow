@@ -6,12 +6,12 @@
 
 The phase structure (weeks 1–6) is unchanged; the **content** of the money-path and scaffolding phases changes:
 
-- **Week 1 / Phase 1:** workspace now holds five service crates (`identity`, `wallet`, `job`, `processing`, `notification`) + `crates/common`; migrations are per-service database; compose runs 5 services + Nginx edge (already authored in `deploy/`). Auth use case lives in identity; wallet-row creation on registration is an event (`identity.user.registered`).
+- **Week 1 / Phase 1:** workspace now holds five service crates (`identity`, `wallet`, `job`, `processing`, `notification`) + `crates/common`; migrations are per-service database; compose runs 5 services + Nginx edge (already authored in `docker-compose.yml` + `docker-compose.dev.yml`). Auth use case lives in identity; wallet-row creation on registration is an event (`identity.user.registered`).
 - **Week 2 / Phase 2:** wallet invariants stay strong **inside wallet_db** (FOR UPDATE + CHECK + ledger unique). The "one global transaction" confirm is replaced by the **saga** (job → wallet internal debit, idempotent by `job_id`, reconcile-on-timeout) — ARCHITECTURE.md §5. The partitioned-ledger dedup ADR (T-021) is now wallet_db-only.
 - **Week 3 / Phase 3:** outbox exists per producing service (job_db, wallet_db); processing is its own service consuming `job.created`; result/failure reported via job internal API; refund triggered by `job.failed` → wallet internal refund.
 - **Week 5 / Phase 5:** cross-service tracing (correlation ID + traceparent over HTTP & AMQP) becomes a hard gate; internal-token handling per SECURITY.md §7b; load test T-068 re-baselines confirm P99 (now includes the debit hop).
 - **New acceptance emphasis:** contract tests for every `/internal/v1` endpoint (TESTING.md §4b) and saga failure-injection suite are part of Phase 2/3 DoD, not later hardening.
-- Unchanged: tariff table, PRD financial invariants, SSE/presigned-URL UX, webhooks, security rules, deploy checklist coverage in `deploy/README.md`.
+- Unchanged: tariff table, PRD financial invariants, SSE/presigned-URL UX, webhooks, security rules, deploy checklist coverage in `README.md`.
 
 ## Phase 0 — Prerequisites (blocking decisions)
 

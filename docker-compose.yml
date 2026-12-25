@@ -1,23 +1,26 @@
-# DocuFlow — local DEVELOPMENT stack (Docker Compose, non-swarm).
-# Architecture: MICROSERVICES per ADR 004 (docs/adr/004-microservices-architecture.md):
-# five services (identity, wallet, job, processing, notification) + Nginx edge,
-# database-per-service (five logical DBs in one PostgreSQL 16 instance for dev).
+# DocuFlow — Docker Compose BASE (microservices, rev 2.2.0).
+# Architecture: MICROSERVICES per ADR 004 — five services (identity, wallet,
+# job, processing, notification) + PostgreSQL 16 (5 logical DBs), RabbitMQ,
+# SeaweedFS (S3-compatible, ADR 005).
+#
+# Base file = infra + service binaries ONLY. NO ports are published to the
+# host; services talk over the internal `data` network. The Nginx edge (the
+# only host-facing port, 127.0.0.1:8080) lives in docker-compose.dev.yml.
 #
 # Quick start:
-#   cd deploy && cp .env.example .env
-#   docker compose up -d                              # infra only (light)
-#   docker compose --profile apps up -d --build       # + 5 services + nginx (backend/ workspace, T-010)
-#   docker compose --profile redis up -d              # + Redis (PRD §9 decision pending)
-#   docker compose --profile monitoring up -d         # + Uptime Kuma (localhost:3001)
+#   cp .env.dev.example .env.dev        # edit secrets (git-ignored)
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 #
-# Public entrypoint in dev: http://localhost:8080 (Nginx). Service ports are NOT published.
-# Production hardening (VPN-only admin, swap, off-site backup cron, pruning, TLS certs)
-# is documented in deploy/README.md §6 — this file is dev-scoped on purpose.
-
+#   Infra-only (light, no apps):
+#     docker compose -f docker-compose.yml up -d
+#   Plus Redis (PRD §9, optional):
+#     docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+#         --profile redis up -d
+#
 name: docuflow
 
 # ---- Log rotation for every service (checklist: disk management) ----
-x-logging: &default-logging
+x-logging: &logging
   driver: json-file
   options:
     max-size: "10m"
@@ -27,31 +30,41 @@ x-logging: &default-logging
 x-hardening: &hardening
   security_opt:
     - no-new-privileges:true
-  logging: *default-logging
+  logging: *logging
 
 # ---- Shared env for the Rust services (secrets injected at runtime, never baked) ----
 x-service-env: &service-env
   DOCUFLOW_ENV: ${DOCUFLOW_ENV:-development}
   DOCUFLOW_RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
-  DOCUFLOW_JWT_SECRET: ${DOCUFLOW_JWT_SECRET:?set DOCUFLOW_JWT_SECRET in deploy/.env}
-  DOCUFLOW_INTERNAL_TOKEN: ${DOCUFLOW_INTERNAL_TOKEN:?set DOCUFLOW_INTERNAL_TOKEN in deploy/.env}
+  DOCUFLOW_JWT_SECRET: ${DOCUFLOW_JWT_SECRET:?set DOCUFLOW_JWT_SECRET in .env.dev}
+  DOCUFLOW_INTERNAL_TOKEN: ${DOCUFLOW_INTERNAL_TOKEN:?set DOCUFLOW_INTERNAL_TOKEN in .env.dev}
+
+# ---- Explicit networks (no default network) ----
+# edge   : reverse-proxy-facing (Nginx)
+# data   : backend (apps, postgres, rabbitmq, seaweedfs, redis)
+# A service joins only the networks it needs.
+networks:
+  edge:
+    driver: bridge
+  data:
+    driver: bridge
 
 services:
   # ---------------------------------------------------------------- PostgreSQL
   # One instance, five logical databases (database-per-service, ADR 004).
+  # `docker-entrypoint-initdb.d/01-databases.sql` creates identity/wallet/job/
+  # processing/notification DBs on first boot of an empty pgdata volume.
   postgres:
     <<: *hardening
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/.env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env.dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.dev}
       POSTGRES_DB: ${POSTGRES_DB:-docuflow}
     volumes:
       - pgdata:/var/lib/postgresql/data # named volume — persistence
-      - ./postgres/init:/docker-entrypoint-initdb.d:ro # creates identity/wallet/job/processing/notification DBs
-    ports:
-      - "127.0.0.1:5432:5432" # localhost-only (checklist: admin surfaces)
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
       interval: 5s
@@ -63,7 +76,8 @@ services:
         limits:
           memory: 512M
           cpus: "1.0"
-    networks: [backend]
+    networks:
+      - data
 
   # ----------------------------------------------------------------- RabbitMQ
   rabbitmq:
@@ -71,13 +85,10 @@ services:
     image: rabbitmq:3.13-management-alpine
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in deploy/.env}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in deploy/.env}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set RABBITMQ_USER in .env.dev}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env.dev}
     volumes:
       - rabbitmqdata:/var/lib/rabbitmq
-    ports:
-      - "127.0.0.1:5672:5672" # AMQP
-      - "127.0.0.1:15672:15672" # management UI — localhost only
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -89,7 +100,8 @@ services:
         limits:
           memory: 512M
           cpus: "1.0"
-    networks: [backend]
+    networks:
+      - data
 
   # --------------------------------------------------------------- SeaweedFS
   # S3-compatible object storage (ADR 005 — replaces the discontinued MinIO
@@ -106,12 +118,10 @@ services:
         printf '{"identities":[{"name":"docuflow","credentials":[{"accessKey":"$$DOCUFLOW_S3_ACCESS_KEY_ID","secretKey":"$$DOCUFLOW_S3_SECRET_ACCESS_KEY"}],"actions":["Read","Write","List","Tagging"]}]}' > /tmp/s3.json &&
         exec weed server -dir=/data -s3 -s3.port=9000 -s3.config /tmp/s3.json
     environment:
-      DOCUFLOW_S3_ACCESS_KEY_ID: ${DOCUFLOW_S3_ACCESS_KEY_ID:?set DOCUFLOW_S3_ACCESS_KEY_ID in deploy/.env}
-      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${DOCUFLOW_S3_SECRET_ACCESS_KEY:?set DOCUFLOW_S3_SECRET_ACCESS_KEY in deploy/.env}
+      DOCUFLOW_S3_ACCESS_KEY_ID: ${DOCUFLOW_S3_ACCESS_KEY_ID:?set DOCUFLOW_S3_ACCESS_KEY_ID in .env.dev}
+      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${DOCUFLOW_S3_SECRET_ACCESS_KEY:?set DOCUFLOW_S3_SECRET_ACCESS_KEY in .env.dev}
     volumes:
       - seaweedfsdata:/data # uploaded/processed files survive restarts
-    ports:
-      - "127.0.0.1:9000:9000" # S3 API — localhost only
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9333/cluster/status"]
       interval: 10s
@@ -123,7 +133,8 @@ services:
         limits:
           memory: 512M
           cpus: "1.0"
-    networks: [backend]
+    networks:
+      - data
 
   # One-shot: create the private buckets DocuFlow needs (PRD §3.3 / ENV.md).
   # `weed shell` talks to the master directly — no S3 credentials needed.
@@ -143,47 +154,19 @@ services:
       - |
         echo 's3.bucket.create -name raw-uploads' | weed shell || true
         echo 's3.bucket.create -name processed-files' | weed shell || true
-    networks: [backend]
+    networks:
+      - data
 
-  # ================================================================= APPS (profile: apps)
-  # Requires the backend Cargo workspace (TASKS T-010). Build arg selects the binary.
-
-  nginx:
-    <<: *hardening
-    profiles: [apps]
-    image: nginx:1.27-alpine
-    restart: unless-stopped
-    depends_on:
-      identity:
-        condition: service_healthy
-      wallet:
-        condition: service_healthy
-      job:
-        condition: service_healthy
-      notification:
-        condition: service_healthy
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-    ports:
-      - "127.0.0.1:8080:8080" # the ONLY published app port in dev
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/nginx-health || exit 1"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          memory: 128M
-          cpus: "0.5"
-    networks: [backend]
+  # ================================================================= APPS
+  # Requires the backend Cargo workspace (TASKS T-010). Build arg selects the
+  # binary. Builds from repo root: `docker compose ... --build` builds all five
+  # images concurrently via Docker BuildKit (shared cargo cache, sharing=locked).
 
   identity:
     <<: *hardening
-    profiles: [apps]
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.rust
+      context: .
+      dockerfile: Dockerfile
       args:
         DOCUFLOW_BIN: identity
     restart: unless-stopped
@@ -197,7 +180,7 @@ services:
       DOCUFLOW_IDENTITY_ADDR: 0.0.0.0:8081
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/identity_db
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8081/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -207,14 +190,14 @@ services:
         limits:
           memory: 256M
           cpus: "0.5"
-    networks: [backend]
+    networks:
+      - data
 
   wallet:
     <<: *hardening
-    profiles: [apps]
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.rust
+      context: .
+      dockerfile: Dockerfile
       args:
         DOCUFLOW_BIN: wallet
     restart: unless-stopped
@@ -230,7 +213,7 @@ services:
       DOCUFLOW_WALLET_ADDR: 0.0.0.0:8082
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/wallet_db
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8082/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -240,14 +223,14 @@ services:
         limits:
           memory: 512M
           cpus: "1.0"
-    networks: [backend]
+    networks:
+      - data
 
   job:
     <<: *hardening
-    profiles: [apps]
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.rust
+      context: .
+      dockerfile: Dockerfile
       args:
         DOCUFLOW_BIN: job
     restart: unless-stopped
@@ -275,7 +258,7 @@ services:
       DOCUFLOW_WALLET_INTERNAL_URL: http://wallet:8082
       DOCUFLOW_REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379 # only used when redis profile is up
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8083/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -285,14 +268,14 @@ services:
         limits:
           memory: 512M
           cpus: "1.0"
-    networks: [backend]
+    networks:
+      - data
 
   processing:
     <<: *hardening
-    profiles: [apps]
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.rust
+      context: .
+      dockerfile: Dockerfile
       args:
         DOCUFLOW_BIN: processing
     restart: unless-stopped
@@ -319,21 +302,20 @@ services:
       DOCUFLOW_WORKER_PREFETCH: ${DOCUFLOW_WORKER_PREFETCH:-4}
       DOCUFLOW_WORKER_CONCURRENCY: ${DOCUFLOW_WORKER_CONCURRENCY:-4}
       DOCUFLOW_JOB_MAX_RETRIES: ${DOCUFLOW_JOB_MAX_RETRIES:-3}
-    # No HTTP port published. Healthcheck via metrics endpoint once T-015 lands:
-    #   curl -fsS http://localhost:9090/metrics  (README §3 item 5.1 note)
+    # No HTTP port published. Worker exposes no HTTP port.
     deploy:
       resources:
         limits:
           memory: 1G # image/PDF processing headroom; per-job caps TBD (PRD §9)
           cpus: "2.0"
-    networks: [backend]
+    networks:
+      - data
 
   notification:
     <<: *hardening
-    profiles: [apps]
     build:
-      context: ..
-      dockerfile: deploy/Dockerfile.rust
+      context: .
+      dockerfile: Dockerfile
       args:
         DOCUFLOW_BIN: notification
     restart: unless-stopped
@@ -349,7 +331,7 @@ services:
       DOCUFLOW_NOTIFICATION_ADDR: 0.0.0.0:8084
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/notification_db
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8084/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8084/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -359,71 +341,11 @@ services:
         limits:
           memory: 256M
           cpus: "0.5"
-    networks: [backend]
-
-  # -------------------------------------------------------------------- Redis
-  # Conditional per PRD §9 — only starts with: docker compose --profile redis up -d
-  redis:
-    <<: *hardening
-    image: redis:7-alpine
-    profiles: [redis]
-    restart: unless-stopped
-    command:
-      - redis-server
-      - --appendonly
-      - "yes"
-      - --requirepass
-      - "${REDIS_PASSWORD}"
-    environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in deploy/.env}
-    volumes:
-      - redisdata:/data
-    ports:
-      - "127.0.0.1:6379:6379"
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"${REDIS_PASSWORD}\" ping | grep -q PONG"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          memory: 128M
-          cpus: "0.5"
-    networks: [backend]
-
-  # ------------------------------------------------------- Uptime monitoring
-  # Lightweight dev monitoring. Prometheus/Grafana/Jaeger arrive with T-064.
-  uptime-kuma:
-    <<: *hardening
-    image: louislam/uptime-kuma:1 # TODO: pin exact tag before production (README §6)
-    profiles: [monitoring]
-    restart: unless-stopped
-    volumes:
-      - kumadata:/app/data
-    ports:
-      - "127.0.0.1:3001:3001" # UI — localhost only
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \"require('net').connect(3001,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))\""]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-          cpus: "0.5"
-    networks: [backend]
+    networks:
+      - data
 
 # --------------------------------------------------------------- persistence
 volumes:
   pgdata:
   rabbitmqdata:
   seaweedfsdata:
-  redisdata:
-  kumadata:
-
-networks:
-  backend:
-    driver: bridge

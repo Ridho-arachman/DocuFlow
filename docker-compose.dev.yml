@@ -1,0 +1,112 @@
+# DocuFlow — Docker Compose DEV OVERRIDE (microservices, rev 2.2.0).
+# Dipakai bersama base:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Nginx edge = SATU-SATUnya pintu ke host (127.0.0.1:8080:80), routing /v1/*
+# per service (API.md §0), /internal/* diblokir 403 (SECURITY.md §7 / ADR 004).
+# Redis (opsional, PRD §9) dan Uptime Kuma (opsional monitoring) via profile.
+# Anchor x-logging / x-hardening didefinisikan ulang di sini (anchor YAML tidak
+# lintas file compose — tiap file didefinisikan ulang).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+services:
+  # ---- Nginx edge (the only host-published port) ----
+  nginx:
+    <<: *hardening
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      identity:
+        condition: service_healthy
+      wallet:
+        condition: service_healthy
+      job:
+        condition: service_healthy
+      notification:
+        condition: service_healthy
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:8080:8080" # the ONLY published app port in dev (localhost only)
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/nginx-health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"
+    networks:
+      - edge
+      - data
+
+  # ---- Redis (conditional per PRD §9; only with --profile redis) ----
+  redis:
+    <<: *hardening
+    image: redis:7-alpine
+    profiles: [redis]
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - "${REDIS_PASSWORD}"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.dev}
+    volumes:
+      - redisdata:/data
+    ports:
+      - "127.0.0.1:6379:6379" # localhost only
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"
+    networks:
+      - data
+
+  # ---- Uptime Kuma (lightweight dev monitoring; Prometheus/Grafana/Jaeger = T-064) ----
+  uptime-kuma:
+    <<: *hardening
+    image: louislam/uptime-kuma:1 # TODO: pin exact tag before production (README §6)
+    profiles: [monitoring]
+    restart: unless-stopped
+    volumes:
+      - kumadata:/app/data
+    ports:
+      - "127.0.0.1:3001:3001" # UI — localhost only
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('net').connect(3001,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+    networks:
+      - edge
+
+volumes:
+  redisdata:
+  kumadata:

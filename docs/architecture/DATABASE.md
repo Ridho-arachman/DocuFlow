@@ -4,7 +4,7 @@
 
 ## 0. Service Database Mapping (rev 2.2.0 — replaces "one database")
 
-Dev: ONE PostgreSQL 16 instance, five logical databases (created by `deploy/postgres/init/`). Prod may split into separate instances later — services only see their own `DATABASE_URL`.
+Dev: ONE PostgreSQL 16 instance, five logical databases (created by `docker/postgres/init/01-databases.sql`). Prod may split into separate instances later — services only see their own `DATABASE_URL`.
 
 | Database | Owner service | Tables |
 |---|---|---|

@@ -6,13 +6,14 @@ clients/favicon_io.zip
 clients/Ikon Awan Dokumen Neon.png
 clients/Logo DocuFlow_ Alur Dokumen Digital.png
 
-# Secrets & local env — never commit (deploy/README.md §1.3)
+# Secrets & local env — never commit (README.md §1.3)
 .env
 .env.*
 !.env.example
+!.env.dev.example
 
 # Local backups
-deploy/backups/
+backups/
 
 # Rust / Node build artifacts
 target/

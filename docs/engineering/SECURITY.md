@@ -69,7 +69,7 @@
 
 With five services, service-to-service traffic is a new trust boundary:
 
-1. `/internal/v1/*` endpoints are reachable **only** on the compose/service network — Nginx returns 403 for `/internal/` from outside (deploy/nginx/nginx.conf).
+1. `/internal/v1/*` endpoints are reachable **only** on the compose/service network — Nginx returns 403 for `/internal/` from outside (docker/nginx/nginx.conf).
 2. Every internal call carries `X-Internal-Token` (shared secret from ENV.md `DOCUFLOW_INTERNAL_TOKEN`). Dev: one value for all pairs. Production: **per-caller tokens with rotation** — required before paid users.
 3. Public JWTs are validated locally by each service (stateless; shared `DOCUFLOW_JWT_SECRET`, issuer = identity). A service never calls identity per-request.
 4. Internal endpoints are idempotent by design: money calls keyed by `job_id` (wallet ledger unique constraint), status calls guarded by the job state machine (DATABASE.md §4).

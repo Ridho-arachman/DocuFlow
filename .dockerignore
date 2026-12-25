@@ -1,0 +1,27 @@
+.git
+.github
+target
+backend/target
+node_modules
+vendor
+.env
+.env.*
+!.env.example
+!.env.dev.example
+.env.dev
+backend/Cargo.lock?nope
+# ^^ Cargo.lock is committed per CODE_STYLE.md — do NOT ignore it.
+backend/target/**/*
+target/**/*
+# IDE / editor
+.idea
+.vscode
+*.swp
+*.swo
+~$*
+# OS
+.DS_Store
+Thumbs.db
+# build artefacts outside target (none expected, but be safe)
+*.rs.bak
+*.orig

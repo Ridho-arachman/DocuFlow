@@ -34,12 +34,19 @@ backend/
 clients/
 ├── web-desktop/               # Shared UI (React + TypeScript + Tailwind) + src-tauri/ (Phase 2)
 └── mobile/                    # Flutter OR React Native/Expo — TBD (PRD §9)
-deploy/
-├── docker-compose.yml         # 5 services (profile `apps`) + nginx + infra (pg, rabbitmq, minio) + optional redis/monitoring
-├── nginx/nginx.conf           # dev+prod edge routing, TLS, CORS, rate limit, X-Correlation-ID
-├── postgres/init/             # creates the five logical databases (dev)
-├── scripts/backup-db.sh       # dumps ALL service DBs
-└── k8s/                       # only when operations justify it
+docker-compose.yml         # base: 5 services + infra (pg, rabbitmq, seaweedfs); no host ports
+docker-compose.dev.yml     # dev override: nginx edge on 127.0.0.1:8080, optional redis/monitoring
+Dockerfile                 # multi-stage non-root; all 5 service binaries via DOCUFLOW_BIN arg
+docker/
+├── nginx/
+│   └── nginx.conf         # dev edge routing, CORS, rate limit, X-Correlation-ID
+└── postgres/
+    └── init/
+        └── 01-databases.sql  # creates the five logical databases (dev)
+.env.dev.example           # dev env example (copy to .env.dev, git-ignored)
+.env.example               # env example (safe to commit)
+scripts/
+└── backup-db.sh           # dumps ALL service DBs
 docs/
 ├── product/PRD.md  ├── adr/  ├── architecture/  ├── engineering/  ├── operations/  └── ai/
 ```

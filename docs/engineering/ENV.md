@@ -105,7 +105,7 @@
 ## 5. Local Setup (development)
 
 1. Copy `.env.example` → `backend/.env` (dev values).
-2. `docker compose -f deploy/docker-compose.yml up` → PostgreSQL, RabbitMQ, SeaweedFS (+ Redis profile optional).
+2. `docker compose -f docker-compose.yml -f docker-compose.dev.yml up` → PostgreSQL, RabbitMQ, SeaweedFS (+ Redis profile optional).
 3. `cargo run -p docuflow-apps --bin <identity|wallet|job|processing|notification>` from `backend/` (or `docker compose --profile apps up -d --build`).
 4. Run migrations (command documented at Week 1 implementation; recorded in README then).
 5. Web client: `npm run dev` in `clients/web-desktop/`.

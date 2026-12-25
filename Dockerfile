@@ -2,8 +2,10 @@
 # DocuFlow — multi-stage Rust image for ALL microservice binaries (ADR 004).
 # Selected binary via build arg DOCUFLOW_BIN (identity|wallet|job|processing|notification),
 # set per service in docker-compose.yml.
-# Requires the backend Cargo workspace (TASKS.md T-010) to exist before building;
-# in the compose file these services are gated behind the `apps` profile.
+# Requires the backend Cargo workspace (TASKS.md T-010) to exist before building.
+#
+# Build from repo root: docker build --build-arg DOCUFLOW_BIN=identity -t docuflow-identity .
+# Or via compose: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 # RUST_VERSION pinned/locked at Lead architecture review (2026-12-24). Bump deliberately.
 ARG RUST_VERSION=1.85-slim-bookworm
@@ -33,7 +35,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # ---------- Stage 2: runtime (slim, non-root) ----------
 FROM debian:${RUNTIME_VERSION}
 
-# ca-certificates: outbound TLS (MinIO/RabbitMQ/webhooks). curl: healthcheck only.
+# ca-certificates: outbound TLS (SeaweedFS/RabbitMQ/webhooks). curl: healthcheck only.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
