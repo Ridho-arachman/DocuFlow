@@ -18,19 +18,57 @@ Dev-first Docker stack per [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) 
 
 ## 2. Quick start (dev — BE via Kong gateway)
 
+Pakai npm script (yang direkomendasikan) atau compose langsung:
+
 ```bash
-cp .env.dev.example .env.dev   # adjust passwords/secrets if you want
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d      # infra only — light
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build   # + services + Kong (builds the backend/ Cargo workspace)
-docker compose -f docker-compose.yml -f docker-compose.dev.yml ps         # wait until healthy
+# 1. Salin env contoh (hanya perlu sekali)
+npm run env:setup          # copy .env.dev.example → .env.dev (Windows CMD)
+# atau di PowerShell/Linux:
+#   cp .env.dev.example .env.dev
+
+# 2. Build + nyalakan semua service (infra + 5 service + Kong)
+npm run docker:up
+
+# 3. Cek semua healthy
+npm run docker:ps
+```
+
+Atau lewat compose langsung (tidak pakai npm):
+
+```bash
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml ps
 ```
 
 Optional profiles:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile redis      up -d   # Redis 7 — only after the PRD §9 decision
-docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile monitoring up -d   # Uptime Kuma at http://localhost:3001
+npm run docker:up -- --profile redis      # Redis 7 — hanya setelah keputusan PRD §9
+npm run docker:up -- --profile monitoring # Uptime Kuma di http://localhost:3001
 ```
+
+### Script npm tersedia (di `package.json`)
+
+| Script | Fungsi |
+|--------|--------|
+| `npm run env:setup` | Salin `.env.dev.example` ke `.env.dev` (jika belum ada) |
+| `npm run docker:up` | Build + up semua service (detached) |
+| `npm run docker:start` | Start container yang sudah ada |
+| `npm run docker:stop` | Stop semua container |
+| `npm run docker:down` | Stop + hapus container |
+| `npm run docker:restart` | Restart semua container |
+| `npm run docker:ps` | Lihat status semua container |
+| `npm run docker:logs` | Lihat log semua service (follow) |
+| `npm run docker:logs:kong` | Log hanya Kong |
+| `npm run docker:logs:identity` | Log hanya identity |
+| `npm run docker:logs:wallet` | Log hanya wallet |
+| `npm run docker:logs:job` | Log hanya job |
+| `npm run docker:logs:processing` | Log hanya processing |
+| `npm run docker:logs:notification` | Log hanya notification |
+| `npm run docker:clean` | Down + hapus volume & orphan (`-v --remove-orphans`) |
+| `npm run docker:prune` | Bersihkan image/container tidak terpakai |
+
+Semua script compose menggunakan `--env-file .env.dev` dan kedua file compose (`docker-compose.yml` + `docker-compose.dev.yml`).
 
 Endpoints (dev, semua lewat Kong gateway di `127.0.0.1:8000`):
 
@@ -51,7 +89,7 @@ Endpoints (dev, semua lewat Kong gateway di `127.0.0.1:8000`):
 | Uptime Kuma (profile) | http://localhost:3001 | set on first run |
 
 Backup/restore drill (dev): `bash scripts/backup-db.sh`; restore per DB, e.g.
-`gunzip -c backups/<stamp>/wallet_db.sql.gz | docker compose -f docker-compose.yml -f docker-compose.dev.yml exec -T postgres psql -U $POSTGRES_USER -d wallet_db`.
+`gunzip -c backups/<stamp>/wallet_db.sql.gz | docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml exec -T postgres psql -U $POSTGRES_USER -d wallet_db`.
 
 ## 3. Production checklist coverage
 
