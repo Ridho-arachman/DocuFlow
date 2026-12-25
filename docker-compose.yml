@@ -41,11 +41,9 @@ x-service-env: &service-env
 
 # ---- Explicit networks (no default network) ----
 # edge   : reverse-proxy-facing (Nginx)
-# data   : backend (apps, postgres, rabbitmq, seaweedfs, redis)
+# data   : backend (apps, postgres, rabbitmq, seaweedfs)
 # A service joins only the networks it needs.
 networks:
-  edge:
-    driver: bridge
   data:
     driver: bridge
 
@@ -179,6 +177,7 @@ services:
       DOCUFLOW_SERVICE_NAME: docuflow-identity
       DOCUFLOW_IDENTITY_ADDR: 0.0.0.0:8081
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/identity_db
+    # Tidak expose ke host — traffic lewat Kong gateway (port 8000).
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/healthz"]
       interval: 10s
@@ -212,6 +211,7 @@ services:
       DOCUFLOW_SERVICE_NAME: docuflow-wallet
       DOCUFLOW_WALLET_ADDR: 0.0.0.0:8082
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/wallet_db
+    # Tidak expose ke host — traffic lewat Kong gateway (port 8000).
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/healthz"]
       interval: 10s
@@ -254,9 +254,10 @@ services:
       DOCUFLOW_S3_SECRET_ACCESS_KEY: ${DOCUFLOW_S3_SECRET_ACCESS_KEY}
       DOCUFLOW_S3_RAW_BUCKET: raw-uploads
       DOCUFLOW_S3_PROCESSED_BUCKET: processed-files
-      DOCUFLOW_PUBLIC_BASE_URL: http://localhost:8080
+      DOCUFLOW_PUBLIC_BASE_URL: http://localhost:8000
       DOCUFLOW_WALLET_INTERNAL_URL: http://wallet:8082
       DOCUFLOW_REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379 # only used when redis profile is up
+    # Tidak expose ke host — traffic lewat Kong gateway (port 8000).
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/healthz"]
       interval: 10s
@@ -330,12 +331,58 @@ services:
       DOCUFLOW_SERVICE_NAME: docuflow-notification
       DOCUFLOW_NOTIFICATION_ADDR: 0.0.0.0:8084
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/notification_db
+    # Tidak expose ke host — traffic lewat Kong gateway (port 8000).
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8084/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5
       start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+    networks:
+      - data
+
+  # ---------------------------------------------------------------- Kong
+  # API Gateway untuk BE dev (satu pintu masuk, port 8000).
+  # DB-less mode: tidak butuh PostgreSQL/Cassandra sendiri — pakai
+  # declarative config `/kong/kong.yml` (routes statis per service).
+  # Processing (worker) tidak punya HTTP port, jadi tidak ada route Kong.
+  kong:
+    <<: *hardening
+    image: kong:3.9
+    restart: unless-stopped
+    depends_on:
+      identity:
+        condition: service_healthy
+      wallet:
+        condition: service_healthy
+      job:
+        condition: service_healthy
+      notification:
+        condition: service_healthy
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_ANONYMOUS_REPORTS: "off"
+    volumes:
+      - ./docker/kong/kong.yml:/kong/kong.yml:ro
+    ports:
+      - "127.0.0.1:8000:8000" # Kong proxy — satu-satunya pintu host (localhost only)
+      - "127.0.0.1:8001:8001" # Kong Admin API (dev only, localhost only)
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     deploy:
       resources:
         limits:

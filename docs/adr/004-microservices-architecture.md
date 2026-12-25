@@ -42,7 +42,7 @@ Owner kemudian memutuskan secara eksplisit (2026-12-24) bahwa DocuFlow diarsitek
 
 ## Yang berubah di dokumen
 
-PRD (rev 2.2.0 — seksi revisi di kepala file), ARCHITECTURE.md (rewrite topologi), DATABASE.md (mapping per DB), API.md (internal APIs), TRD.md (layout workspace), SECURITY.md (§internal auth), TESTING.md (contract tests), ENV.md (DB URL per layanan + internal token), `docker-compose.yml` + `docker-compose.dev.yml` + `docker/` (compose per layanan + nginx dev + postgres init), TASKS.md & IMPLEMENTATION_PLAN.md (fase revisi).
+PRD (rev 2.2.0 — seksi revisi di kepala file), ARCHITECTURE.md (rewrite topologi), DATABASE.md (mapping per DB), API.md (internal APIs), TRD.md (layout workspace), SECURITY.md (§internal auth), TESTING.md (contract tests), ENV.md (DB URL per layanan + internal token), `docker-compose.yml` + `docker-compose.dev.yml` + `docker/` (compose per layanan + Kong gateway + postgres init), TASKS.md & IMPLEMENTATION_PLAN.md (fase revisi).
 
 ## Trigger evaluation ulang
 

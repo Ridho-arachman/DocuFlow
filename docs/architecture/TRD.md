@@ -79,7 +79,7 @@ Mirrors [ARCHITECTURE.md](ARCHITECTURE.md) §2: one crate **per service** (`crat
 ## 5. Infrastructure
 
 - **Nginx:** TLS termination, CORS allowlist (web origins + `tauri://localhost`), token-bucket rate limiting (Redis backend when Redis adopted), `X-Correlation-ID` injection, upload body size caps.
-- **docker-compose (dev, rev 2.2.0):** `docker-compose.yml` (base: `nginx` edge in dev override + five services `identity`/`wallet`/`job`/`processing`/`notification`; `postgres:16` (5 logical DBs), `rabbitmq`, SeaweedFS) + `docker-compose.dev.yml` (dev override: Nginx edge on 127.0.0.1:8080, `redis`/`monitoring` optional profiles). See `README.md`.
+- **docker-compose (dev, rev 2.2.0):** `docker-compose.yml` (base: Kong API gateway on 127.0.0.1:8000 + five services `identity`/`wallet`/`job`/`processing`/`notification` internal-only; `postgres:16` (5 logical DBs), `rabbitmq`, SeaweedFS) + `docker-compose.dev.yml` (dev override: `redis`/`monitoring` optional profiles). See `README.md`.
 - **CI/CD:** pipeline = lint → test → build → scan (deps + container) → deploy; rollback procedure documented per environment (PRD §6.1 Delivery row). Platform: **TBD** (PRD §9).
 - **Observability:** OTel SDK in `crates/observability`; Prometheus scrape endpoints for API/worker; Grafana dashboards (latency, error rate, queue depth, oldest message age, DLQ count, job success rate); Jaeger/OTel Collector for traces with correlation ID propagation through message headers.
 - **Backups:** automated encrypted PostgreSQL backups; restore test cadence and RPO/RTO TBD (PRD §6.2, §9).

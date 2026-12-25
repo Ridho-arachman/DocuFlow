@@ -23,7 +23,7 @@
 | `DOCUFLOW_WALLET_ADDR` | `0.0.0.0:8082` | wallet | |
 | `DOCUFLOW_JOB_ADDR` | `0.0.0.0:8083` | job | |
 | `DOCUFLOW_NOTIFICATION_ADDR` | `0.0.0.0:8084` | notification | |
-| `DOCUFLOW_PUBLIC_BASE_URL` | `http://localhost:8080` | job | Nginx edge base URL for presigned URLs |
+| `DOCUFLOW_PUBLIC_BASE_URL` | `http://localhost:8000` | job | Kong gateway base URL for presigned URLs |
 | `DOCUFLOW_LOG_LEVEL` | `info` | no | `debug\|info\|warn\|error` |
 | `DOCUFLOW_SHUTDOWN_GRACE_SECS` | `30` | no | graceful drain (PRD §6.2 deploy row) |
 

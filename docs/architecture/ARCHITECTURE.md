@@ -34,12 +34,14 @@ backend/
 clients/
 ├── web-desktop/               # Shared UI (React + TypeScript + Tailwind) + src-tauri/ (Phase 2)
 └── mobile/                    # Flutter OR React Native/Expo — TBD (PRD §9)
-docker-compose.yml         # base: 5 services + infra (pg, rabbitmq, seaweedfs); no host ports
-docker-compose.dev.yml     # dev override: nginx edge on 127.0.0.1:8080, optional redis/monitoring
+docker-compose.yml         # base: 5 services + infra (pg, rabbitmq, seaweedfs) + Kong API gateway; no host ports on services
+docker-compose.dev.yml     # dev override: optional redis/monitoring profiles only
 Dockerfile                 # multi-stage non-root; all 5 service binaries via DOCUFLOW_BIN arg
 docker/
+├── kong/
+│   └── kong.yml           # Kong declarative config (DB-less): routes /v1/* per service
 ├── nginx/
-│   └── nginx.conf         # dev edge routing, CORS, rate limit, X-Correlation-ID
+│   └── nginx.conf         # disimpan untuk nanti (gateway FE). Tidak dipakai di dev BE saat ini.
 └── postgres/
     └── init/
         └── 01-databases.sql  # creates the five logical databases (dev)

@@ -12,13 +12,13 @@ Legend: ✅ in place (design/config) · 📋 planned (tasked, no code yet) · �
 
 | Pattern | Status | Where / action | Cost |
 |---|---|---|---|
-| API Gateway | ✅ | Nginx edge `docker/nginx/nginx.conf` (per-service routing, `/internal/*` 403) | free |
+| API Gateway | ✅ | Kong `docker/kong/kong.yml` (DB-less, per-service routing `/v1/*`, `/internal/*` not exposed) | free |
 | Reverse Proxy / TLS | ✅ config / 📋 prod TLS | README §6.5 | free |
-| Load Balancing | ✅ | Nginx upstreams; `docker compose up --scale processing=N` | free |
-| Rate Limiting | ✅ dev bucket / 📋 prod values | nginx `limit_req`; prod = Redis token bucket when T-002 decides; values TBD (COST_AND_RATE_LIMITS §4) | free |
+| Load Balancing | ✅ | Kong upstreams; `docker compose up --scale processing=N` | free |
+| Rate Limiting | ✅ dev bucket / 📋 prod values | Kong plugins; prod = Redis token bucket when T-002 decides; values TBD (COST_AND_RATE_LIMITS §4) | free |
 | BFF | ✅ | `/v1/web|mobile|desktop/*` per owning service (API.md §0) | free |
 | API Versioning | ✅ | `/v1` rules + `/v2` policy (API.md §9→§11) | free |
-| CORS | ✅ | allowlist nginx + SECURITY.md (web origins + `tauri://localhost`) | free |
+| CORS | ✅ | allowlist Kong + SECURITY.md (web origins + `tauri://localhost`) | free |
 
 ## 2. Messaging, Event & Async
 
@@ -29,7 +29,7 @@ Legend: ✅ in place (design/config) · 📋 planned (tasked, no code yet) · �
 | Dead Letter Queues | 📋 | 3 retries → DLQ + `JobFailed` (ERROR_STATES §5; T-035) | free |
 | Transactional Outbox | ✅ design | per-service outbox (job_db, wallet_db) — DATABASE §3.6; ADR 001 to write at T-017 | free |
 | Webhooks (outbound) | 📋 | notification service, HMAC-SHA256 + SSRF guard (SECURITY §7; T-060/061) | free |
-| SSE | ✅ design | job service, nginx unbuffered location + polling fallback | free |
+| SSE | ✅ design | job service, Kong streaming (no buffering) + polling fallback | free |
 | WebSocket / Long polling | ➖ / ✅ | SSE chosen (PRD); polling = fallback | free |
 | CDC | ⏸️ | PRD §6.3 deferred. Free OSS exists (Debezium) but needs Kafka-ish plumbing — revisit only with a real sync need | free-but-heavy |
 | Schema Registry | ⏸️ | Deferred: JSON payloads + documented event catalog suffice for 5 services. Revisit trigger: payload drift bugs across teams/services. (Confluent cloud = SKIP paid; Apicurio OSS = free option if ever needed) | ⏸️ |
@@ -118,7 +118,7 @@ Legend: ✅ in place (design/config) · 📋 planned (tasked, no code yet) · �
 | JWT + refresh rotation, reuse detection | ✅ design | SECURITY §1/§3; JWT signing-key rotation documented | free |
 | OAuth (third-party login) | ➖ | **not in PRD — not included** (no invented features) | free |
 | RBAC | ✅ design | `user`/`admin`, enforced per service (JWT validated statelessly; SECURITY §7b) | free |
-| TLS / Encryption in transit | ✅ edge / ⏸️ internal | TLS at Nginx (prod §6); internal mTLS deferred (see §5) | free |
+| TLS / Encryption in transit | ✅ edge / ⏸️ internal | TLS at Kong (prod §6); internal mTLS deferred (see §5) | free |
 | Encryption at rest | 📋 | encrypted backups (PRD §6.2); disk-level encryption = host/provider concern | free |
 | CSRF / SQLi / XSS / SSRF | ✅ design | SECURITY §4/§7; SSRF validation + DNS pinning for webhooks (critical with 5 services) | free |
 | gRPC / HTTP2-3 | ⏸️ | see §5 (T-107) | free |

@@ -2,8 +2,10 @@
 # Dipakai bersama base:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 #
-# Nginx edge = SATU-SATUnya pintu ke host (127.0.0.1:8080:80), routing /v1/*
-# per service (API.md §0), /internal/* diblokir 403 (SECURITY.md §7 / ADR 004).
+# BE-only dev: semua 5 service sudah diekspos ke 127.0.0.1 di docker-compose.yml
+# (identity:8081, wallet:8082, job:8083, notification:8084). Tidak ada Nginx edge
+# di sini — gateway (Kong / Nginx) dipindahkan ke nanti, hanya untuk FE.
+#
 # Redis (opsional, PRD §9) dan Uptime Kuma (opsional monitoring) via profile.
 # Anchor x-logging / x-hardening didefinisikan ulang di sini (anchor YAML tidak
 # lintas file compose — tiap file didefinisikan ulang).
@@ -20,38 +22,6 @@ x-hardening: &hardening
   logging: *logging
 
 services:
-  # ---- Nginx edge (the only host-published port) ----
-  nginx:
-    <<: *hardening
-    image: nginx:1.27-alpine
-    restart: unless-stopped
-    depends_on:
-      identity:
-        condition: service_healthy
-      wallet:
-        condition: service_healthy
-      job:
-        condition: service_healthy
-      notification:
-        condition: service_healthy
-    volumes:
-      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-    ports:
-      - "127.0.0.1:8080:8080" # the ONLY published app port in dev (localhost only)
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/nginx-health || exit 1"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          memory: 128M
-          cpus: "0.5"
-    networks:
-      - edge
-      - data
-
   # ---- Redis (conditional per PRD §9; only with --profile redis) ----
   redis:
     <<: *hardening
@@ -105,7 +75,7 @@ services:
           memory: 256M
           cpus: "0.5"
     networks:
-      - edge
+      - data
 
 volumes:
   redisdata:

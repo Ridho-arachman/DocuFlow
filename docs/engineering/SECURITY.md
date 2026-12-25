@@ -69,7 +69,7 @@
 
 With five services, service-to-service traffic is a new trust boundary:
 
-1. `/internal/v1/*` endpoints are reachable **only** on the compose/service network — Nginx returns 403 for `/internal/` from outside (docker/nginx/nginx.conf).
+1. `/internal/v1/*` endpoints are reachable **only** on the compose/service network — Kong returns 404 for unknown `/internal/` paths from outside (docker/kong/kong.yml has no `/internal` routes; Kong dev config exposes only `/v1/*`).
 2. Every internal call carries `X-Internal-Token` (shared secret from ENV.md `DOCUFLOW_INTERNAL_TOKEN`). Dev: one value for all pairs. Production: **per-caller tokens with rotation** — required before paid users.
 3. Public JWTs are validated locally by each service (stateless; shared `DOCUFLOW_JWT_SECRET`, issuer = identity). A service never calls identity per-request.
 4. Internal endpoints are idempotent by design: money calls keyed by `job_id` (wallet ledger unique constraint), status calls guarded by the job state machine (DATABASE.md §4).
@@ -78,7 +78,7 @@ With five services, service-to-service traffic is a new trust boundary:
 
 ## 8. Rate Limiting & Abuse Prevention
 
-- Nginx edge: token bucket (Redis-backed) with **different limits per platform** and per endpoint class (PRD §3.3). Auth endpoints get the strictest limits.
+- Kong gateway: token bucket (Redis-backed when T-002 decided) with **different limits per platform** and per endpoint class (PRD §3.3). Auth endpoints get the strictest limits.
 - Numbers: **TBD** — see [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md).
 - Redis outage fallback behavior must not lock everyone out nor disable limits silently — define fallback (e.g., fail-open for non-auth, fail-closed for auth) — **[Recommendation]**, decision needed with Redis adoption (PRD §9).
 

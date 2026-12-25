@@ -1,0 +1,42 @@
+# Kong declarative configuration (DB-less mode) — DocuFlow API Gateway (dev).
+# Mounted at /kong/kong.yml inside the Kong container.
+# Routes publik /v1/* ke masing-masing microservice. Tidak ada route untuk
+# `processing` (worker, tidak punya HTTP port — hanya konsumsi RabbitMQ).
+# Semua path dikirim utuh (strip_path: false, default) agar service menerima
+# path asli, konsisten dengan perilaku Nginx edge sebelumnya.
+#
+# Aplikasi dengan: KONG_DATABASE=off + KONG_DECLARATIVE_CONFIG=/kong/kong.yml
+
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: identity-service
+    url: http://identity:8081
+    routes:
+      - name: identity-routes
+        paths:
+          - /v1/auth
+
+  - name: wallet-service
+    url: http://wallet:8082
+    routes:
+      - name: wallet-routes
+        paths:
+          - /v1/wallet
+          - /v1/ledger
+          - /v1/admin/tariffs
+
+  - name: job-service
+    url: http://job:8083
+    routes:
+      - name: job-routes
+        paths:
+          - /v1/jobs
+
+  - name: notification-service
+    url: http://notification:8084
+    routes:
+      - name: notification-routes
+        paths:
+          - /v1/webhooks
