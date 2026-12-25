@@ -113,6 +113,13 @@
 | ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
 | T-100 | Evaluate Redis mandatory / CDN / read replicas / autoscaling / K8s / extraction | P4 | production metrics | Decision doc per item with metric evidence | TODO |
+| T-101 | Toxiproxy fault-injection tests (network partitions, latency, drops) on saga + worker paths | P3 | T-070 | Integration tests inject failures via Toxiproxy; no double effects; free OSS | TODO |
+| T-102 | Cloudflare free plan at production: WAF + DDoS + CDN for public/static assets only (private MinIO files excluded) | P3 | T-004, T-066 | Edge hardened; private file access still presigned-only | TODO |
+| T-103 | Off-site backups → Cloudflare R2 free tier (10 GB) via rclone cron | P2 | T-065 | Nightly cron pushes `backups/`; restore from R2 proven once | TODO |
+| T-104 | Tailscale (free personal) for VPS admin/panel access; SSH closed to public | P2 | T-004 | Admin surfaces unreachable from public internet | TODO |
+| T-106 | kind/k3s Kubernetes experiment: deploy the 5-service stack with probes, HPA on processing, rolling update | P4 | T-066 | Stack runs on kind; scaling + zero-downtime rollout demoed | TODO |
+| T-107 | DECISION: gRPC (tonic + Protobuf) for internal calls — now vs later (cheapest moment = before code exists) | P3 | — | Owner decision recorded in ADR; API.md §10 updated if adopted | TODO |
+| T-108 | Self-hosted Unleash feature flags (OSS) for gradual releases | P4 | T-106 or T-066 | Flags controllable at runtime without redeploy | TODO |
 
 ## Related Documents
 
