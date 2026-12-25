@@ -6,7 +6,7 @@
 # Quick start:
 #   cd deploy && cp .env.example .env
 #   docker compose up -d                              # infra only (light)
-#   docker compose --profile apps up -d --build       # + 5 services + nginx (needs backend code, T-010)
+#   docker compose --profile apps up -d --build       # + 5 services + nginx (backend/ workspace, T-010)
 #   docker compose --profile redis up -d              # + Redis (PRD §9 decision pending)
 #   docker compose --profile monitoring up -d         # + Uptime Kuma (localhost:3001)
 #
@@ -91,22 +91,29 @@ services:
           cpus: "1.0"
     networks: [backend]
 
-  # -------------------------------------------------------------------- MinIO
-  minio:
+  # --------------------------------------------------------------- SeaweedFS
+  # S3-compatible object storage (ADR 005 — replaces the discontinued MinIO
+  # community image). Single-node all-in-one: master + volume + filer + S3
+  # gateway. Dev-only identity: one access/secret pair; buckets stay private
+  # (SECURITY.md) and app-level access is presigned-only.
+  seaweedfs:
     <<: *hardening
-    image: minio/minio:latest # TODO: pin RELEASE tag before production (README §6)
+    image: chrislusf/seaweedfs:4.59
     restart: unless-stopped
-    command: server /data --console-address ":9001"
+    entrypoint: [/bin/sh, -c]
+    command:
+      - |
+        printf '{"identities":[{"name":"docuflow","credentials":[{"accessKey":"$$DOCUFLOW_S3_ACCESS_KEY_ID","secretKey":"$$DOCUFLOW_S3_SECRET_ACCESS_KEY"}],"actions":["Read","Write","List","Tagging"]}]}' > /tmp/s3.json &&
+        exec weed server -dir=/data -s3 -s3.port=9000 -s3.config /tmp/s3.json
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in deploy/.env}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in deploy/.env}
+      DOCUFLOW_S3_ACCESS_KEY_ID: ${DOCUFLOW_S3_ACCESS_KEY_ID:?set DOCUFLOW_S3_ACCESS_KEY_ID in deploy/.env}
+      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${DOCUFLOW_S3_SECRET_ACCESS_KEY:?set DOCUFLOW_S3_SECRET_ACCESS_KEY in deploy/.env}
     volumes:
-      - miniodata:/data # uploaded/processed files survive restarts
+      - seaweedfsdata:/data # uploaded/processed files survive restarts
     ports:
       - "127.0.0.1:9000:9000" # S3 API — localhost only
-      - "127.0.0.1:9001:9001" # console — localhost only
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9333/cluster/status"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -119,22 +126,23 @@ services:
     networks: [backend]
 
   # One-shot: create the private buckets DocuFlow needs (PRD §3.3 / ENV.md).
-  minio-init:
+  # `weed shell` talks to the master directly — no S3 credentials needed.
+  # `|| true`: re-runs hit "bucket already exists"; harmless for a dev init.
+  seaweedfs-init:
     <<: *hardening
-    image: minio/mc:latest # TODO: pin tag before production (README §6)
+    image: chrislusf/seaweedfs:4.59
     restart: "no"
     depends_on:
-      minio:
+      seaweedfs:
         condition: service_healthy
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    entrypoint: >
-      /bin/sh -ec '
-      mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD";
-      mc mb -p local/raw-uploads local/processed-files;
-      mc anonymous set none local/raw-uploads local/processed-files;
-      '
+      SHELL_MASTER: seaweedfs:9333
+      SHELL_FILER: seaweedfs:8888
+    entrypoint: [/bin/sh, -c]
+    command:
+      - |
+        echo 's3.bucket.create -name raw-uploads' | weed shell || true
+        echo 's3.bucket.create -name processed-files' | weed shell || true
     networks: [backend]
 
   # ================================================================= APPS (profile: apps)
@@ -249,7 +257,7 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      minio:
+      seaweedfs:
         condition: service_healthy
       wallet:
         condition: service_healthy
@@ -258,9 +266,9 @@ services:
       DOCUFLOW_SERVICE_NAME: docuflow-job
       DOCUFLOW_JOB_ADDR: 0.0.0.0:8083
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/job_db
-      DOCUFLOW_S3_ENDPOINT: http://minio:9000
-      DOCUFLOW_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      DOCUFLOW_S3_ENDPOINT: http://seaweedfs:9000
+      DOCUFLOW_S3_ACCESS_KEY_ID: ${DOCUFLOW_S3_ACCESS_KEY_ID}
+      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${DOCUFLOW_S3_SECRET_ACCESS_KEY}
       DOCUFLOW_S3_RAW_BUCKET: raw-uploads
       DOCUFLOW_S3_PROCESSED_BUCKET: processed-files
       DOCUFLOW_PUBLIC_BASE_URL: http://localhost:8080
@@ -294,7 +302,7 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-      minio:
+      seaweedfs:
         condition: service_healthy
       job:
         condition: service_healthy
@@ -302,9 +310,9 @@ services:
       <<: *service-env
       DOCUFLOW_SERVICE_NAME: docuflow-processing
       DOCUFLOW_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/processing_db
-      DOCUFLOW_S3_ENDPOINT: http://minio:9000
-      DOCUFLOW_S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      DOCUFLOW_S3_ENDPOINT: http://seaweedfs:9000
+      DOCUFLOW_S3_ACCESS_KEY_ID: ${DOCUFLOW_S3_ACCESS_KEY_ID}
+      DOCUFLOW_S3_SECRET_ACCESS_KEY: ${DOCUFLOW_S3_SECRET_ACCESS_KEY}
       DOCUFLOW_S3_RAW_BUCKET: raw-uploads
       DOCUFLOW_S3_PROCESSED_BUCKET: processed-files
       DOCUFLOW_JOB_INTERNAL_URL: http://job:8083
@@ -407,7 +415,7 @@ services:
 volumes:
   pgdata:
   rabbitmqdata:
-  miniodata:
+  seaweedfsdata:
   redisdata:
   kumadata:
 

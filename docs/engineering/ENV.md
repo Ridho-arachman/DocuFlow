@@ -50,11 +50,11 @@
 | `DOCUFLOW_WORKER_CONCURRENCY` | `4` | processing tasks per worker |
 | `DOCUFLOW_JOB_MAX_RETRIES` | `3` | confirmed policy (PRD §3.3), configurable |
 
-### 2.4 MinIO / S3
+### 2.4 S3 object storage (dev: SeaweedFS — [ADR 005](../adr/005-s3-seaweedfs-dev-storage.md))
 | Variable | Example (dev) | Notes |
 |---|---|---|
-| `DOCUFLOW_S3_ENDPOINT` | `http://localhost:9000` | MinIO |
-| `DOCUFLOW_S3_REGION` | `us-east-1` | dummy for MinIO |
+| `DOCUFLOW_S3_ENDPOINT` | `http://localhost:9000` | SeaweedFS S3 gateway (dev) |
+| `DOCUFLOW_S3_REGION` | `us-east-1` | dummy for SeaweedFS |
 | `DOCUFLOW_S3_ACCESS_KEY_ID` | *(secret)* | |
 | `DOCUFLOW_S3_SECRET_ACCESS_KEY` | *(secret)* | |
 | `DOCUFLOW_S3_RAW_BUCKET` | `raw-uploads` | confirmed name |
@@ -105,8 +105,8 @@
 ## 5. Local Setup (development)
 
 1. Copy `.env.example` → `backend/.env` (dev values).
-2. `docker compose -f deploy/docker-compose.yml up` → PostgreSQL, RabbitMQ, MinIO (+ Redis profile optional).
-3. `cargo run -p api` / `cargo run -p worker` (or compose services).
+2. `docker compose -f deploy/docker-compose.yml up` → PostgreSQL, RabbitMQ, SeaweedFS (+ Redis profile optional).
+3. `cargo run -p docuflow-apps --bin <identity|wallet|job|processing|notification>` from `backend/` (or `docker compose --profile apps up -d --build`).
 4. Run migrations (command documented at Week 1 implementation; recorded in README then).
 5. Web client: `npm run dev` in `clients/web-desktop/`.
 

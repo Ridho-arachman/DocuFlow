@@ -1,0 +1,117 @@
+# CI pipeline — DocuFlow (task T-016)
+# Kontrak: IMPLEMENTATION_PLAN.md L36 (fmt, clippy -D warnings, test, build)
+#          TASKS.md L29 (T-016: + dependency scan) — "PRs gated; scan reports clean"
+#
+# Gerbang QA otomatis: pipeline ini yang membuat gate review (SOP v3.3 Gate 4)
+# tidak bisa dilewati. Bot QA (edith) membaca hasil job ini sebagai bukti PASS/FAIL.
+#
+# RUST_VERSION disinkronkan dengan deploy/Dockerfile.rust (ARG RUST_VERSION,
+# di-pin Lead review 2026-12-24). Jika versi Rust naik, ubah di KEDUA tempat.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Satu workflow per PR; jalankan hanya yang terbaru per head-ref agar hemat.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Sinkronkan dengan deploy/Dockerfile.rust (RUST_VERSION=1.85-slim-bookworm)
+  RUST_VERSION: 1.85
+
+jobs:
+  # Job 1: Gerbang cepat & murah — format + lint. Gagal di sini = PR berhenti
+  # sebelum menyentuh test/build yang lebih mahal. Ini "lint" di pipeline
+  # lint -> test -> build -> scan (TRD.md L83).
+  check:
+    name: Format & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust (pinned)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+
+      - name: rustfmt (format)
+        # FAIL jika format tidak konsisten — gerbang cepat.
+        working-directory: backend
+        run: cargo fmt --all -- --check
+
+      - name: clippy (-D warnings)
+        # -D warnings: peringatan apa pun = gagal. Sesuai kontrak T-016.
+        working-directory: backend
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+  # Job 2: Test + build. Jalankan setelah lint bersih (depends-on check).
+  # `cargo test --workspace` juga membangun semua crate, sehingga "build"
+  # terjamin. Test di level unit + integrasi (TESTING.md).
+  test:
+    name: Test & Build
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust (pinned)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+
+      - name: cargo test (unit + integration)
+        # Jalankan seluruh tes workspace; gagal satu pun = PR berhenti.
+        working-directory: backend
+        run: cargo test --workspace --all-features
+
+      - name: cargo build (release)
+        # Membangun artefak release untuk memastikan build produksi lolos.
+        working-directory: backend
+        run: cargo build --workspace --release
+
+  # Job 3: Dependency & security scan. Sesuai "scan reports clean" (T-016)
+  # dan PRD L271 "Pipeline test/build/scan". cargo-audit cek advisory CVE
+  # + dependency berisiko; output = laporan yang Security bot (ultron) triage.
+  scan:
+    name: Dependency & Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust (pinned)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+
+      - name: cargo audit (advisory + lockfile)
+        # `--ignore` sengaja TIDAK dipakai: setiap advisory harus dilaporkan.
+        # Gagal jika ada CVE berisiko di dependency terkunci.
+        working-directory: backend
+        run: cargo audit

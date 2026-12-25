@@ -6,7 +6,7 @@ Dev-first Docker stack per [ARCHITECTURE.md](../docs/architecture/ARCHITECTURE.m
 
 | File | Purpose |
 |---|---|
-| `docker-compose.yml` | Infra (PostgreSQL 16 with 5 logical DBs, RabbitMQ, MinIO + one-shot private-bucket init) + `apps` profile (nginx, identity, wallet, job, processing, notification) + optional `redis` / `monitoring` profiles |
+| `docker-compose.yml` | Infra (PostgreSQL 16 with 5 logical DBs, RabbitMQ, SeaweedFS S3 + one-shot private-bucket init — [ADR 005](../docs/adr/005-s3-seaweedfs-dev-storage.md)) + `apps` profile (nginx, identity, wallet, job, processing, notification) + optional `redis` / `monitoring` profiles |
 | `nginx/nginx.conf` | Dev edge: path routing per service, `X-Correlation-ID` injection, CORS allowlist (localhost:5173 + tauri), strict rate-limit bucket for `/v1/auth/`, SSE location (unbuffered), `/internal/*` blocked (403) |
 | `postgres/init/01-databases.sql` | Creates `identity_db`, `wallet_db`, `job_db`, `processing_db`, `notification_db` on first boot |
 | `Dockerfile.rust` | Multi-stage (rust builder with cache mounts → `debian:bookworm-slim` runtime), non-root user `docuflow`; binary selected via `DOCUFLOW_BIN` build arg |
@@ -19,7 +19,7 @@ Dev-first Docker stack per [ARCHITECTURE.md](../docs/architecture/ARCHITECTURE.m
 cd deploy
 cp .env.example .env        # adjust passwords/secrets if you want
 docker compose up -d        # infra only — light
-docker compose --profile apps up -d --build   # + services (requires backend code, TASKS T-010)
+docker compose --profile apps up -d --build   # + services (builds the backend/ Cargo workspace)
 docker compose ps           # wait until healthy
 ```
 
@@ -38,7 +38,7 @@ Endpoints (dev):
 | Service ports | internal only | 8081–8084 on the compose network; NOT published, `/internal/*` blocked at edge |
 | PostgreSQL | localhost:5432 | 5 logical DBs; creds `.env` `POSTGRES_*` |
 | RabbitMQ | localhost:5672 / UI :15672 | `.env` `RABBITMQ_*` |
-| MinIO S3 / console | localhost:9000 / :9001 | `.env` `MINIO_ROOT_*`; buckets `raw-uploads`, `processed-files` (private) |
+| SeaweedFS S3 | localhost:9000 | `.env` `DOCUFLOW_S3_*`; buckets `raw-uploads`, `processed-files` (private); no web console — inspect via `docker compose exec seaweedfs weed shell` (ADR 005) |
 | Redis (profile) | localhost:6379 | `.env` `REDIS_PASSWORD` |
 | Uptime Kuma (profile) | http://localhost:3001 | set on first run |
 
@@ -50,16 +50,16 @@ Backup/restore drill (dev): `bash scripts/backup-db.sh`; restore per DB, e.g.
 | # | Checklist item | Covered by | Status |
 |---|---|---|---|
 | 1.1 | Non-root user in container | `Dockerfile.rust`: `docuflow` system user + `USER docuflow`; compose `security_opt: no-new-privileges` everywhere | ✅ |
-| 1.2 | Admin panels not world-open | All published ports on `127.0.0.1`; RabbitMQ UI, MinIO console, Kuma localhost-only; `/internal/*` returns 403 at the edge. Production VPS: Tailscale/firewall (§6) | ✅ dev / ⚠️ prod §6 |
+| 1.2 | Admin panels not world-open | All published ports on `127.0.0.1`; RabbitMQ UI, Kuma localhost-only; `/internal/*` returns 403 at the edge. Production VPS: Tailscale/firewall (§6) | ✅ dev / ⚠️ prod §6 |
 | 1.3 | `.env`/secrets at runtime, never in image | Secrets only via compose `environment` from `deploy/.env` (git-ignored); Dockerfile bakes nothing; CI secret scan (T-016/T-067) | ✅ |
-| 2.1 | Named volumes for data | `pgdata`, `rabbitmqdata`, `miniodata`, `redisdata`, `kumadata` — survive restart/update | ✅ |
+| 2.1 | Named volumes for data | `pgdata`, `rabbitmqdata`, `seaweedfsdata`, `redisdata`, `kumadata` — survive restart/update | ✅ |
 | 2.2 | Off-site automated backup | `scripts/backup-db.sh` (all 5 DBs) + documented cron/rclone off-site scheme | ✅ dev / ⚠️ prod cron §6 |
-| 3.1 | `restart: unless-stopped` | Every long-running service (`minio-init` one-shot: `restart: "no"`) | ✅ |
+| 3.1 | `restart: unless-stopped` | Every long-running service (`seaweedfs-init` one-shot: `restart: "no"`) | ✅ |
 | 3.2 | RAM/CPU limits | `deploy.resources.limits` per service (128M–1G, 0.5–2 CPU) | ✅ |
 | 3.3 | Swap on VPS | Host-level — §6 (cannot be set from compose) | ⚠️ prod §6 |
 | 4.1 | Log rotation | `x-logging` anchor: json-file 10m × 3 on every service | ✅ |
 | 4.2 | Periodic image prune | Host cron — §6 | ⚠️ prod §6 |
-| 5.1 | Healthchecks | postgres/rabbitmq/minio/redis healthchecks; nginx `/nginx-health`; identity/wallet/job/notification `curl /healthz`; `depends_on: condition: service_healthy` gates startup. Processing healthcheck pending T-015 metrics endpoint | ✅ |
+| 5.1 | Healthchecks | postgres/rabbitmq/seaweedfs/redis healthchecks; nginx `/nginx-health`; identity/wallet/job/notification `curl /healthz`; `depends_on: condition: service_healthy` gates startup. Processing healthcheck pending T-015 metrics endpoint | ✅ |
 | 5.2 | Uptime monitoring | Uptime Kuma profile (Telegram/Discord notifications); Prometheus/Grafana/Jaeger with T-064 | ✅ dev |
 
 ## 4. Resource budget (dev ceilings)
@@ -68,7 +68,7 @@ Backup/restore drill (dev): `bash scripts/backup-db.sh`; restore per DB, e.g.
 |---|---:|---:|
 | postgres (5 DBs) | 512M | 1.0 |
 | rabbitmq | 512M | 1.0 |
-| minio | 512M | 1.0 |
+| seaweedfs | 512M | 1.0 |
 | nginx | 128M | 0.5 |
 | identity | 256M | 0.5 |
 | wallet | 512M | 1.0 |
@@ -83,12 +83,12 @@ Backup/restore drill (dev): `bash scripts/backup-db.sh`; restore per DB, e.g.
 ## 5. Build notes (apps profile)
 
 - `Dockerfile.rust` uses BuildKit cache mounts (`/usr/local/cargo/registry`, `/build/target`) — fast rebuilds, small final image (~80 MB).
-- Build requires the Cargo workspace from T-010 (`backend/crates/<service>`, `backend/apps/`) — until then keep the `apps` profile off.
+- Build requires the Cargo workspace from T-010 (`backend/crates/<service>`, `backend/apps/`) — present since T-010 landed.
 - One image recipe for all five binaries (`DOCUFLOW_BIN` arg); RUST_VERSION pinned/locked at Lead review — bump deliberately.
 
 ## 6. Production-only steps (deferred, do NOT do in dev)
 
-1. **Pin image tags** (`minio/minio`, `minio/mc`, `louislam/uptime-kuma`) to exact versions.
+1. **Pin image tags** (`louislam/uptime-kuma`; `chrislusf/seaweedfs:4.59` already pinned) to exact versions.
 2. **VPS access:** admin panels/SSH only via Tailscale (or IP-allowlisted firewall).
 3. **Swap:** 2–4 GB swapfile on the VPS as OOM safety net.
 4. **Crons:** `backup-db.sh` + rclone/aws s3 off-site (nightly); `docker image prune -f` (weekly).

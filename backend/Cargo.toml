@@ -1,0 +1,27 @@
+# DocuFlow backend — Cargo workspace root (ARCHITECTURE.md §2, ADR 004).
+# One workspace, six crates (common + five services) + thin `apps` binaries.
+# Dependency direction: apps -> crates/<svc> -> {domain, application, adapters};
+# crates/common is transport-level only; no cross-service crate imports.
+[workspace]
+resolver = "2"
+members = [
+    "crates/common",
+    "crates/identity",
+    "crates/wallet",
+    "crates/job",
+    "crates/processing",
+    "crates/notification",
+    "apps",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = "0.8"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

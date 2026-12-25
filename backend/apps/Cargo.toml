@@ -1,0 +1,33 @@
+# Thin service binaries (ARCHITECTURE.md §2): one per service, wiring only.
+# Business logic lives in crates/<svc>; binaries stay composition roots.
+[package]
+name = "docuflow-apps"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "identity"
+path = "src/bin/identity.rs"
+
+[[bin]]
+name = "wallet"
+path = "src/bin/wallet.rs"
+
+[[bin]]
+name = "job"
+path = "src/bin/job.rs"
+
+[[bin]]
+name = "processing"
+path = "src/bin/processing.rs"
+
+[[bin]]
+name = "notification"
+path = "src/bin/notification.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+docuflow-common = { path = "../crates/common" }
+tokio.workspace = true
+tracing.workspace = true

@@ -23,8 +23,10 @@ COPY backend/apps ./apps
 
 # BuildKit cache mounts keep the cargo registry + target dir across rebuilds
 # without bloating image layers (keeps the build "ringan").
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/build/target \
+# sharing=locked: the five service images build concurrently against the SAME
+# cache — without the lock, cargo unpack races corrupt the registry ("File exists").
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/build/target,sharing=locked \
     cargo build --release --locked --bin "$DOCUFLOW_BIN" && \
     cp "target/release/$DOCUFLOW_BIN" /docuflow-app
 

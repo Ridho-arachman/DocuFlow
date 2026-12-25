@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Project knowledge base: PRD v2.1.0 plus agent documentation set (ARCHITECTURE, DATABASE, API, SECURITY, CODE_STYLE, DESIGN_SYSTEM, TRD, APP_FLOW, IMPLEMENTATION_PLAN, TESTING, RESPONSIVE, PERFORMANCE, ERROR_STATES, COST_AND_RATE_LIMITS, ENV, TASKS, AGENTS, and AI-scope documents marked NOT_APPLICABLE). Documents organized under `docs/{product,architecture,engineering,operations,ai}/`.
 - Brand assets (logo, icon, favicon archive) under `clients/`.
 - Development Docker stack (`deploy/`): `docker-compose.yml` (PostgreSQL 16, RabbitMQ, MinIO + private-bucket init; optional `redis`/`apps`/`monitoring` profiles), multi-stage non-root `Dockerfile.rust`, `.env.example`, `scripts/backup-db.sh`, `README.md` mapping the production Docker checklist (non-root, runtime secrets, named volumes, restart policies, resource limits, log rotation, healthchecks, monitoring) to its implementation. Refs T-011.
+- CI workflow `.github/workflows/ci.yml`: automated QA gate implementing the T-016 contract — `check` (rustfmt + clippy `-D warnings`), `test` (workspace tests + release build), `scan` (`cargo-audit` advisory scan, no ignores); Rust pinned to 1.85 to match `deploy/Dockerfile.rust`. Triggers on pull requests and pushes to `main`. Refs T-016 (activates once committed together with the backend workspace, T-010).
 
 ### Changed
 

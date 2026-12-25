@@ -44,7 +44,7 @@
 | ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
 | T-030 | Migrations: jobs, outbox_events, processed_messages | P0 | T-020 | Clean migration; indexes per DATABASE.md §5 | TODO |
-| T-031 | MinIO adapter: presigned PUT/GET, HEAD verify, UUID object keys | P0 | T-011, T-003 | Upload/download URLs work; client filenames never used as keys | TODO |
+| T-031 | S3 adapter (dev: SeaweedFS per ADR 005): presigned PUT/GET, HEAD verify, UUID object keys | P0 | T-011, T-003 | Upload/download URLs work; client filenames never used as keys | TODO |
 | T-032 | Job state machine in domain (transitions + terminal rules) | P0 | T-030 | All valid/invalid transitions unit-tested | TODO |
 | T-033 | endpoints: jobs/init, jobs/{id}/confirm (atomic debit+outbox), job status read | P0 | T-031, T-032, T-023 | E2E: init→upload→confirm charges exactly once | TODO |
 | T-034 | Outbox poller: publish PENDING → RabbitMQ, mark PUBLISHED | P0 | T-033 | Crash between publish/mark ⇒ duplicate tolerated by consumer | TODO |

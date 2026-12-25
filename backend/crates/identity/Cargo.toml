@@ -1,0 +1,7 @@
+[package]
+name = "docuflow-identity"
+version.workspace = true
+edition.workspace = true
+
+# Skeleton crate (T-010): use cases land per TASKS.md; deps added with them.
+[dependencies]

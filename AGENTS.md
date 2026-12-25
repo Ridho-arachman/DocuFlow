@@ -6,7 +6,7 @@
 
 DocuFlow is a prepaid-credit (pay-as-you-go) SaaS for asynchronous document & media processing: image conversion/compression (WebP, resize) and PDF compress/merge, served to Web (MVP), Desktop (Tauri, Phase 2), and Mobile (Phase 3) clients.
 
-- **Stack:** Rust (Axum, SQLx, Tokio, AWS SDK/S3, OpenTelemetry) · PostgreSQL 16 · RabbitMQ · MinIO · Redis (optional/conditional) · Nginx · Prometheus/Grafana/Jaeger · React+TypeScript+Tailwind.
+- **Stack:** Rust (Axum, SQLx, Tokio, AWS SDK/S3, OpenTelemetry) · PostgreSQL 16 · RabbitMQ · S3-compatible object storage (dev: SeaweedFS — [ADR 005](docs/adr/005-s3-seaweedfs-dev-storage.md); PRD's "MinIO" image is discontinued) · Redis (optional/conditional) · Nginx · Prometheus/Grafana/Jaeger · React+TypeScript+Tailwind.
 - **Architecture:** **Microservices with database per service** (owner decision 2026-12-24 — [ADR 004](docs/adr/004-microservices-architecture.md); PRD rev 2.2.0) — five services (`identity`, `wallet`, `job`, `processing`, `notification`) + Nginx edge, one Cargo workspace, no shared domains. Hexagonal/Ports & Adapters applies **within each service**. Supersedes the v2.1.0 Modular Monolith decision.
 - **Core invariants:** zero double-spending, balance never negative, immutable append-only ledger, refunds as compensating ledger rows, at-least-once messaging with idempotent consumers — money-path consistency is now **saga + reconciliation** (ARCHITECTURE.md §5) with hard invariants kept inside wallet_db.
 - **Current status:** knowledge base + dev Docker stack (`deploy/`) done. **No application code exists yet.** Implementation starts at [IMPLEMENTATION_PLAN.md](docs/operations/IMPLEMENTATION_PLAN.md) Phase 1 (tasks in [TASKS.md](docs/operations/TASKS.md)).
