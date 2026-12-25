@@ -1,0 +1,27 @@
+{
+  "name": "docuflow",
+  "version": "0.0.0",
+  "private": true,
+  "description": "DocuFlow — prepaid-credit document/media processing SaaS (microservices)",
+  "scripts": {
+    "env:setup": "if not exist .env.dev copy .env.dev.example .env.dev",
+    "docker:up": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build",
+    "docker:start": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml start",
+    "docker:stop": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml stop",
+    "docker:down": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml down",
+    "docker:restart": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml restart",
+    "docker:ps": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml ps",
+    "docker:logs": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml logs -f",
+    "docker:logs:kong": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml logs -f kong",
+    "docker:logs:identity": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml logs -f identity",
+    "docker:logs:wallet": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml logs -f wallet",
+    "docker:logs:job": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml logs -f job",
+    "docker:logs:processing": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml logs -f processing",
+    "docker:logs:notification": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml logs -f notification",
+    "docker:clean": "docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml down -v --remove-orphans",
+    "docker:prune": "docker system prune -f"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
