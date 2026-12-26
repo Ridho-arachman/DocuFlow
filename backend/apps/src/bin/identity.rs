@@ -2,9 +2,11 @@
 //! Wires config, tracing, SQLx repositories, Argon2id/JWT adapters, use cases,
 //! and Axum HTTP routes. No business logic in main — only dependency injection.
 
-use docuflow_common::config::Config;
+use docuflow_common::{config::Config, health, metrics};
+use docuflow_common::tracing as docuflow_tracing;
 use docuflow_identity::adapters::{
     auth::{argon2_hasher::Argon2idHasher, jwt_issuer::JwtIssuer},
+    http::handlers,
     repositories::{refresh_token_repository::SqlxRefreshTokenRepository,
                    user_repository::SqlxUserRepository},
 };
@@ -14,16 +16,14 @@ use docuflow_identity::application::use_cases::{
 use docuflow_identity::application::ports::{
     Clock, EventPublisher, EventPublisherStub, SystemClock,
 };
-use docuflow_identity::adapters::http::handlers;
 use std::sync::Arc;
-use tracing::info;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cfg = Config::load(Some("DOCUFLOW_IDENTITY_ADDR"))?;
-    docuflow_common::init_tracing();
+    docuflow_tracing::init_tracing(&cfg.service_name);
 
-    info!(
+    tracing::info!(
         service = %cfg.service_name,
         env = %cfg.env,
         addr = %cfg.bind_addr.as_deref().unwrap_or("-"),
@@ -38,8 +38,10 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("db connect failed: {e}"))?;
 
     // ── Adapters (shared via Arc) ───────────────────────────────────────
+    let pool_clone = pool.clone();
+    let pool_for_readyz = pool.clone();
     let user_repo: Arc<dyn docuflow_identity::application::ports::UserRepository + Send + Sync> =
-        Arc::new(SqlxUserRepository::new(pool.clone()));
+        Arc::new(SqlxUserRepository::new(pool_clone));
     let token_repo: Arc<dyn docuflow_identity::application::ports::RefreshTokenRepository + Send + Sync> =
         Arc::new(SqlxRefreshTokenRepository::new(pool));
     let hasher: Arc<dyn docuflow_identity::application::ports::PasswordHasher + Send + Sync> =
@@ -108,13 +110,18 @@ async fn main() -> anyhow::Result<()> {
         // Auth-required routes (need valid JWT)
         .route("/v1/auth/refresh", axum::routing::post(handlers::refresh))
         .route("/v1/auth/logout", axum::routing::post(handlers::logout))
-        .route("/healthz", axum::routing::get(|| async { "ok" }))
-        .route("/readyz", axum::routing::get(|| async { "ok" }))
+        // Observability
+        .route("/metrics", axum::routing::get(|| async { metrics::encode_metrics() }))
+        .route("/healthz", axum::routing::get(health::healthz))
+        .route(
+            "/readyz",
+            axum::routing::get(move || health::readyz(Some(pool_for_readyz.clone()), None)),
+        )
         .with_state(state);
 
     let addr = cfg.bind_addr.as_deref().unwrap_or("0.0.0.0:8081");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    info!(addr = %addr, "identity service listening");
+    tracing::info!(addr = %addr, "identity service listening");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
