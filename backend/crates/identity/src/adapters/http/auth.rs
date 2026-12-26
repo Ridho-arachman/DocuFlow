@@ -3,18 +3,11 @@
 //! and returns the authenticated user. Provides RBAC helpers.
 //! No business rules here — translation only (CODE_STYLE.md §2).
 
-use axum::{
-    extract::State,
-    http::{header, HeaderMap, StatusCode},
-    response::Response,
-};
-use crate::application::ports::TokenIssuer;
-use crate::domain::DomainError;
 use crate::adapters::http::handlers::AppState;
-use std::sync::Arc;
-use tracing::{error, warn};
-use uuid::Uuid;
 use axum::body::Body;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::Response;
+use tracing::{error, warn};
 
 /// Extracted user identity from a verified JWT.
 #[derive(Debug, Clone)]
@@ -27,10 +20,7 @@ pub struct AuthUser {
 /// Authenticate a request: extract JWT from Authorization header or HttpOnly
 /// cookie, verify it, look up user in DB. Returns AuthUser on success or
 /// an HTTP error response on failure.
-pub async fn authenticate(
-    state: &AppState,
-    headers: &HeaderMap,
-) -> Result<AuthUser, Response> {
+pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, Response> {
     let token = extract_token_from_headers(headers);
 
     let token = match token {
@@ -83,7 +73,10 @@ pub async fn authenticate(
 /// Extract JWT token from Authorization header or Cookie header.
 fn extract_token_from_headers(headers: &HeaderMap) -> Option<String> {
     // Try Authorization: Bearer <token> first
-    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+    if let Some(auth) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
         if let Some(token) = auth.strip_prefix("Bearer ") {
             return Some(token.to_string());
         }
@@ -94,7 +87,7 @@ fn extract_token_from_headers(headers: &HeaderMap) -> Option<String> {
         for part in cookie.split(';') {
             let part = part.trim();
             if part.starts_with("docuflow_refresh=") {
-                return part.splitn(2, '=').nth(1).map(|v| v.to_string());
+                return part.split_once('=').map(|x| x.1.to_string());
             }
         }
     }

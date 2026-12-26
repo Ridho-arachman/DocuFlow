@@ -2,10 +2,10 @@
 //! Exposes HTTP request count, duration, and business counters.
 //! Zero business logic — transport concern only (ARCHITECTURE.md §2).
 
-use prometheus_client::registry::Registry;
+use prometheus_client::encoding::text::encode;
 use prometheus_client::metrics::counter::Counter;
 use prometheus_client::metrics::histogram::Histogram;
-use prometheus_client::encoding::text::encode;
+use prometheus_client::registry::Registry;
 use std::sync::{Arc, RwLock};
 
 /// Global metrics registry.
@@ -13,7 +13,9 @@ static METRICS: std::sync::OnceLock<Arc<RwLock<Registry>>> = std::sync::OnceLock
 
 /// Get or create the global registry.
 pub fn registry() -> Arc<RwLock<Registry>> {
-    METRICS.get_or_init(|| Arc::new(RwLock::new(Registry::default()))).clone()
+    METRICS
+        .get_or_init(|| Arc::new(RwLock::new(Registry::default())))
+        .clone()
 }
 
 /// HTTP request counter (no labels — simple total).
@@ -88,6 +90,6 @@ impl WalletOpsCounter {
 pub fn encode_metrics() -> String {
     let registry = registry();
     let mut buf = String::new();
-    encode(&mut buf, &*registry.read().unwrap()).unwrap();
+    encode(&mut buf, &registry.read().unwrap()).unwrap();
     buf
 }

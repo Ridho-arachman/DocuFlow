@@ -16,7 +16,10 @@ pub trait UserRepository: Send + Sync {
         &self,
         id: uuid::Uuid,
     ) -> Pin<Box<dyn Future<Output = Result<Option<User>, DomainError>> + Send + '_>>;
-    fn save(&self, user: &User) -> Pin<Box<dyn Future<Output = Result<(), DomainError>> + Send + '_>>;
+    fn save(
+        &self,
+        user: &User,
+    ) -> Pin<Box<dyn Future<Output = Result<(), DomainError>> + Send + '_>>;
 }
 
 /// Port: persist and query refresh tokens.
@@ -25,7 +28,10 @@ pub trait RefreshTokenRepository: Send + Sync {
         &self,
         token_hash: &str,
     ) -> Pin<Box<dyn Future<Output = Result<Option<RefreshToken>, DomainError>> + Send + '_>>;
-    fn save(&self, token: &RefreshToken) -> Pin<Box<dyn Future<Output = Result<(), DomainError>> + Send + '_>>;
+    fn save(
+        &self,
+        token: &RefreshToken,
+    ) -> Pin<Box<dyn Future<Output = Result<(), DomainError>> + Send + '_>>;
     fn revoke_all_for_user(
         &self,
         user_id: uuid::Uuid,

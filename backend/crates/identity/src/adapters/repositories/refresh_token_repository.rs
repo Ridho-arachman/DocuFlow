@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use sqlx::Row;
 use std::future::Future;
 use std::pin::Pin;
-use tracing::{error, instrument};
+use tracing::error;
 
 pub struct SqlxRefreshTokenRepository {
     pool: PgPool,
@@ -107,17 +107,15 @@ impl RefreshTokenRepository for SqlxRefreshTokenRepository {
     ) -> Pin<Box<dyn Future<Output = Result<(), DomainError>> + Send + '_>> {
         let pool = self.pool.clone();
         Box::pin(async move {
-            sqlx::query(
-                r#"UPDATE refresh_tokens SET used_at = $1 WHERE id = $2"#,
-            )
-            .bind(used_at)
-            .bind(token_id)
-            .execute(&pool)
-            .await
-            .map_err(|e| {
-                error!(error = %e, "db update failed");
-                DomainError::RefreshTokenRevoked
-            })?;
+            sqlx::query(r#"UPDATE refresh_tokens SET used_at = $1 WHERE id = $2"#)
+                .bind(used_at)
+                .bind(token_id)
+                .execute(&pool)
+                .await
+                .map_err(|e| {
+                    error!(error = %e, "db update failed");
+                    DomainError::RefreshTokenRevoked
+                })?;
 
             Ok(())
         })

@@ -48,7 +48,11 @@ impl User {
         if password_hash.is_empty() {
             return Err(DomainError::InvalidCredentials);
         }
-        let role = if role.is_empty() { "user".to_string() } else { role };
+        let role = if role.is_empty() {
+            "user".to_string()
+        } else {
+            role
+        };
         Ok(Self {
             id,
             email,

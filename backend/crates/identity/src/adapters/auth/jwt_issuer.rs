@@ -43,8 +43,7 @@ impl JwtIssuer {
     }
 
     fn sign(secret: &[u8], signing_input: &[u8]) -> String {
-        let mut mac = HmacSha256::new_from_slice(secret)
-            .expect("HMAC can take key of any size");
+        let mut mac = HmacSha256::new_from_slice(secret).expect("HMAC can take key of any size");
         mac.update(signing_input);
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
         URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
@@ -87,9 +86,7 @@ impl TokenIssuer for JwtIssuer {
     fn issue_refresh_token(
         &self,
     ) -> Pin<Box<dyn Future<Output = Result<String, DomainError>> + Send + '_>> {
-        Box::pin(async move {
-            Ok(uuid::Uuid::new_v4().to_string())
-        })
+        Box::pin(async move { Ok(uuid::Uuid::new_v4().to_string()) })
     }
 
     fn verify_access_token(
@@ -116,8 +113,8 @@ impl TokenIssuer for JwtIssuer {
                 DomainError::InvalidCredentials
             })?;
 
-            let payload: serde_json::Value = serde_json::from_slice(&payload_bytes)
-                .map_err(|e| {
+            let payload: serde_json::Value =
+                serde_json::from_slice(&payload_bytes).map_err(|e| {
                     error!(error = %e, "jwt payload json parse failed");
                     DomainError::InvalidCredentials
                 })?;

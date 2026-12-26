@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use sqlx::Row;
 use std::future::Future;
 use std::pin::Pin;
-use tracing::{error, instrument};
+use tracing::error;
 
 pub struct SqlxUserRepository {
     pool: PgPool,

@@ -121,7 +121,13 @@ impl RegisterUserUseCase for RegisterUser {
 
             let user_id = Uuid::new_v4();
             let now = clock.now().await;
-            let user = User::new(user_id, email.clone(), password_hash, "user".to_string(), now)?;
+            let user = User::new(
+                user_id,
+                email.clone(),
+                password_hash,
+                "user".to_string(),
+                now,
+            )?;
             users.save(&user).await?;
 
             let (access_token, refresh_token_raw, refresh_token_hash) =
@@ -162,10 +168,12 @@ impl RegisterUser {
         issuer: &Arc<dyn TokenIssuer + Send + Sync>,
         hasher: &Arc<dyn PasswordHasher + Send + Sync>,
         user: &User,
-        platform: &str,
-        now: chrono::DateTime<Utc>,
+        _platform: &str,
+        _now: chrono::DateTime<Utc>,
     ) -> Result<(String, String, String), DomainError> {
-        let access_token = issuer.issue_access_token(user.id, &user.email, &user.role).await?;
+        let access_token = issuer
+            .issue_access_token(user.id, &user.email, &user.role)
+            .await?;
         let refresh_token_raw = issuer.issue_refresh_token().await?;
         let refresh_token_hash = hasher.hash(&refresh_token_raw).await?;
         Ok((access_token, refresh_token_raw, refresh_token_hash))
@@ -239,10 +247,12 @@ impl LoginUser {
         issuer: &Arc<dyn TokenIssuer + Send + Sync>,
         hasher: &Arc<dyn PasswordHasher + Send + Sync>,
         user: &User,
-        platform: &str,
-        now: chrono::DateTime<Utc>,
+        _platform: &str,
+        _now: chrono::DateTime<Utc>,
     ) -> Result<(String, String, String), DomainError> {
-        let access_token = issuer.issue_access_token(user.id, &user.email, &user.role).await?;
+        let access_token = issuer
+            .issue_access_token(user.id, &user.email, &user.role)
+            .await?;
         let refresh_token_raw = issuer.issue_refresh_token().await?;
         let refresh_token_hash = hasher.hash(&refresh_token_raw).await?;
         Ok((access_token, refresh_token_raw, refresh_token_hash))
@@ -328,10 +338,12 @@ impl RefreshTokens {
         issuer: &Arc<dyn TokenIssuer + Send + Sync>,
         hasher: &Arc<dyn PasswordHasher + Send + Sync>,
         user: &User,
-        platform: &str,
-        now: chrono::DateTime<Utc>,
+        _platform: &str,
+        _now: chrono::DateTime<Utc>,
     ) -> Result<(String, String, String), DomainError> {
-        let access_token = issuer.issue_access_token(user.id, &user.email, &user.role).await?;
+        let access_token = issuer
+            .issue_access_token(user.id, &user.email, &user.role)
+            .await?;
         let refresh_token_raw = issuer.issue_refresh_token().await?;
         let refresh_token_hash = hasher.hash(&refresh_token_raw).await?;
         Ok((access_token, refresh_token_raw, refresh_token_hash))

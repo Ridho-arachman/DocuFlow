@@ -15,6 +15,12 @@ impl Argon2idHasher {
     }
 }
 
+impl Default for Argon2idHasher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AppPasswordHasher for Argon2idHasher {
     fn hash(
         &self,
@@ -42,18 +48,15 @@ impl AppPasswordHasher for Argon2idHasher {
         let password = password.to_string();
         let hash = hash.to_string();
         Box::pin(async move {
-            let parsed_hash =
-                argon2::password_hash::PasswordHash::new(&hash).map_err(|e| {
-                    tracing::error!(error = %e, "argon2 parse hash failed");
-                    DomainError::InvalidCredentials
-                })?;
+            let parsed_hash = argon2::password_hash::PasswordHash::new(&hash).map_err(|e| {
+                tracing::error!(error = %e, "argon2 parse hash failed");
+                DomainError::InvalidCredentials
+            })?;
             let argon2 = Argon2::default();
-            Ok(PasswordVerifier::verify_password(
-                &argon2,
-                password.as_bytes(),
-                &parsed_hash,
+            Ok(
+                PasswordVerifier::verify_password(&argon2, password.as_bytes(), &parsed_hash)
+                    .is_ok(),
             )
-            .is_ok())
         })
     }
 }

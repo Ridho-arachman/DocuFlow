@@ -2,15 +2,16 @@
 //! Thin layer: parses request, calls use case, sets cookies, returns JSON.
 //! No business rules here (CODE_STYLE.md §2).
 
-use crate::application::use_cases::{
-    LoginInput, LogoutInput, RefreshInput, RegisterInput,
-    RegisterUserUseCase, RefreshTokensUseCase, LoginUserUseCase, LogoutUseCase,
-};
+use crate::adapters::http::auth::authenticate;
 use crate::application::ports::TokenIssuer;
+use crate::application::use_cases::{
+    LoginInput, LoginUserUseCase, LogoutInput, LogoutUseCase, RefreshInput, RefreshTokensUseCase,
+    RegisterInput, RegisterUserUseCase,
+};
 use crate::domain::DomainError;
-use crate::adapters::http::auth::{authenticate, AuthUser};
+use axum::body::Body;
 use axum::{
-    extract::{State, Json},
+    extract::{Json, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::post,
@@ -18,8 +19,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tracing::{error, instrument};
-use axum::body::Body;
+use tracing::instrument;
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // State
@@ -207,10 +207,7 @@ pub async fn refresh(
 }
 
 #[instrument(skip(state), fields(http.route = "/v1/auth/logout"))]
-pub async fn logout(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     // Authenticate via JWT
     match authenticate(&state, &headers).await {
         Ok(_auth_user) => {
@@ -251,7 +248,7 @@ fn extract_refresh_token(headers: &HeaderMap) -> String {
             let part = part.trim();
             let prefix = format!("{}=", REFRESH_COOKIE_NAME);
             if part.starts_with(prefix.as_str()) {
-                part.splitn(2, '=').nth(1).map(|v| v.to_string())
+                part.split_once('=').map(|x| x.1.to_string())
             } else {
                 None
             }

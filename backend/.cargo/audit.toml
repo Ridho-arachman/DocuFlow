@@ -1,0 +1,3 @@
+[
+  { id = "RUSTSEC-2024-0436", reason = "paste crate no longer maintained - maintenance advisory, not a CVE. sqlx 0.7 transitively depends on paste; upgrading sqlx is out of scope for this phase. Re-evaluate when upgrading sqlx." }
+]

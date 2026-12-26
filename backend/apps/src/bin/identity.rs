@@ -2,20 +2,19 @@
 //! Wires config, tracing, SQLx repositories, Argon2id/JWT adapters, use cases,
 //! and Axum HTTP routes. No business logic in main — only dependency injection.
 
-use docuflow_common::{config::Config, health, metrics};
 use docuflow_common::tracing as docuflow_tracing;
+use docuflow_common::{config::Config, health, metrics};
 use docuflow_identity::adapters::{
     auth::{argon2_hasher::Argon2idHasher, jwt_issuer::JwtIssuer},
     http::handlers,
-    repositories::{refresh_token_repository::SqlxRefreshTokenRepository,
-                   user_repository::SqlxUserRepository},
-};
-use docuflow_identity::application::use_cases::{
-    LoginUser, Logout, RefreshTokens, RegisterUser,
+    repositories::{
+        refresh_token_repository::SqlxRefreshTokenRepository, user_repository::SqlxUserRepository,
+    },
 };
 use docuflow_identity::application::ports::{
     Clock, EventPublisher, EventPublisherStub, SystemClock,
 };
+use docuflow_identity::application::use_cases::{LoginUser, Logout, RefreshTokens, RegisterUser};
 use std::sync::Arc;
 
 #[tokio::main]
@@ -42,8 +41,9 @@ async fn main() -> anyhow::Result<()> {
     let pool_for_readyz = pool.clone();
     let user_repo: Arc<dyn docuflow_identity::application::ports::UserRepository + Send + Sync> =
         Arc::new(SqlxUserRepository::new(pool_clone));
-    let token_repo: Arc<dyn docuflow_identity::application::ports::RefreshTokenRepository + Send + Sync> =
-        Arc::new(SqlxRefreshTokenRepository::new(pool));
+    let token_repo: Arc<
+        dyn docuflow_identity::application::ports::RefreshTokenRepository + Send + Sync,
+    > = Arc::new(SqlxRefreshTokenRepository::new(pool));
     let hasher: Arc<dyn docuflow_identity::application::ports::PasswordHasher + Send + Sync> =
         Arc::new(Argon2idHasher::new());
 
@@ -52,39 +52,41 @@ async fn main() -> anyhow::Result<()> {
     let issuer: Arc<dyn docuflow_identity::application::ports::TokenIssuer + Send + Sync> =
         Arc::new(JwtIssuer::new(&jwt_secret, 900)); // 15 min access token
 
-    let events: Arc<dyn EventPublisher + Send + Sync> =
-        Arc::new(EventPublisherStub);
+    let events: Arc<dyn EventPublisher + Send + Sync> = Arc::new(EventPublisherStub);
     let clock: Arc<dyn Clock + Send + Sync> = Arc::new(SystemClock);
 
     // ── Use cases ───────────────────────────────────────────────────────
-    let register_uc: Arc<dyn docuflow_identity::application::use_cases::RegisterUserUseCase + Send + Sync> =
-        Arc::new(RegisterUser {
-            users: Arc::clone(&user_repo),
-            tokens: Arc::clone(&token_repo),
-            hasher: Arc::clone(&hasher),
-            issuer: Arc::clone(&issuer),
-            events: Arc::clone(&events),
-            clock: Arc::clone(&clock),
-        });
+    let register_uc: Arc<
+        dyn docuflow_identity::application::use_cases::RegisterUserUseCase + Send + Sync,
+    > = Arc::new(RegisterUser {
+        users: Arc::clone(&user_repo),
+        tokens: Arc::clone(&token_repo),
+        hasher: Arc::clone(&hasher),
+        issuer: Arc::clone(&issuer),
+        events: Arc::clone(&events),
+        clock: Arc::clone(&clock),
+    });
 
-    let login_uc: Arc<dyn docuflow_identity::application::use_cases::LoginUserUseCase + Send + Sync> =
-        Arc::new(LoginUser {
-            users: Arc::clone(&user_repo),
-            tokens: Arc::clone(&token_repo),
-            hasher: Arc::clone(&hasher),
-            issuer: Arc::clone(&issuer),
-            events: Arc::clone(&events),
-            clock: Arc::clone(&clock),
-        });
+    let login_uc: Arc<
+        dyn docuflow_identity::application::use_cases::LoginUserUseCase + Send + Sync,
+    > = Arc::new(LoginUser {
+        users: Arc::clone(&user_repo),
+        tokens: Arc::clone(&token_repo),
+        hasher: Arc::clone(&hasher),
+        issuer: Arc::clone(&issuer),
+        events: Arc::clone(&events),
+        clock: Arc::clone(&clock),
+    });
 
-    let refresh_uc: Arc<dyn docuflow_identity::application::use_cases::RefreshTokensUseCase + Send + Sync> =
-        Arc::new(RefreshTokens {
-            users: Arc::clone(&user_repo),
-            tokens: Arc::clone(&token_repo),
-            hasher: Arc::clone(&hasher),
-            issuer: Arc::clone(&issuer),
-            clock: Arc::clone(&clock),
-        });
+    let refresh_uc: Arc<
+        dyn docuflow_identity::application::use_cases::RefreshTokensUseCase + Send + Sync,
+    > = Arc::new(RefreshTokens {
+        users: Arc::clone(&user_repo),
+        tokens: Arc::clone(&token_repo),
+        hasher: Arc::clone(&hasher),
+        issuer: Arc::clone(&issuer),
+        clock: Arc::clone(&clock),
+    });
 
     let logout_uc: Arc<dyn docuflow_identity::application::use_cases::LogoutUseCase + Send + Sync> =
         Arc::new(Logout {
@@ -111,7 +113,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/auth/refresh", axum::routing::post(handlers::refresh))
         .route("/v1/auth/logout", axum::routing::post(handlers::logout))
         // Observability
-        .route("/metrics", axum::routing::get(|| async { metrics::encode_metrics() }))
+        .route(
+            "/metrics",
+            axum::routing::get(|| async { metrics::encode_metrics() }),
+        )
         .route("/healthz", axum::routing::get(health::healthz))
         .route(
             "/readyz",

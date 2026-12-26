@@ -52,12 +52,18 @@ pub fn trace_layer() -> impl tower::Layer<axum::Router> + Clone {
             )
         })
         .on_request(|_req: &Request<()>, span: &Span| {
-            if let Some(cid) = _req.headers().get("x-correlation-id").and_then(|v| v.to_str().ok()) {
-                span.record("correlation_id", &tracing::field::display(cid));
+            if let Some(cid) = _req
+                .headers()
+                .get("x-correlation-id")
+                .and_then(|v| v.to_str().ok())
+            {
+                span.record("correlation_id", tracing::field::display(cid));
             }
         })
-        .on_response(|resp: &Response<()>, latency: std::time::Duration, span: &Span| {
-            span.record("status", resp.status().as_u16());
-            span.record("latency_ms", latency.as_millis() as u64);
-        })
+        .on_response(
+            |resp: &Response<()>, latency: std::time::Duration, span: &Span| {
+                span.record("status", resp.status().as_u16());
+                span.record("latency_ms", latency.as_millis() as u64);
+            },
+        )
 }
