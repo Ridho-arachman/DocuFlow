@@ -120,6 +120,9 @@
 | T-106 | kind/k3s Kubernetes experiment: deploy the 5-service stack with probes, HPA on processing, rolling update | P4 | T-066 | Stack runs on kind; scaling + zero-downtime rollout demoed | TODO |
 | T-107 | DECISION: gRPC (tonic + Protobuf) for internal calls — now vs later (cheapest moment = before code exists) | P3 | — | Owner decision recorded in ADR; API.md §10 updated if adopted | TODO |
 | T-108 | Self-hosted Unleash feature flags (OSS) for gradual releases | P4 | T-106 or T-066 | Flags controllable at runtime without redeploy | TODO |
+| T-109 | Future auth: OAuth2 / third-party login (Google, etc.) | P3 | T-013 | **NOT in PRD.** Requires PRD update + ADR before implementation. Do not start without owner decision. | TODO |
+| T-110 | Future auth: Passkey / WebAuthn / Biometrik | P3 | T-013 | **NOT in PRD.** Requires PRD update + ADR before implementation. Do not start without owner decision. | TODO |
+| T-111 | Future auth: MFA (OTP / Push / Google Authenticator) | P3 | T-013 | **NOT in PRD.** Requires PRD update + ADR before implementation. Do not start without owner decision. | TODO |
 
 ## Related Documents
 
