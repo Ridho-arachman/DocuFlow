@@ -379,6 +379,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000" # Kong proxy — satu-satunya pintu host (localhost only)
       - "127.0.0.1:8001:8001" # Kong Admin API (dev only, localhost only)
+      - "127.0.0.1:8002:8002" # Kong Admin GUI / Manager (dev only, localhost only)
     healthcheck:
       test: ["CMD", "kong", "health"]
       interval: 10s
