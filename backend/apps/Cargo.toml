@@ -29,5 +29,7 @@ path = "src/bin/notification.rs"
 anyhow.workspace = true
 axum.workspace = true
 docuflow-common = { path = "../crates/common" }
+docuflow-identity = { path = "../crates/identity" }
+sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
