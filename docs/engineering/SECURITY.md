@@ -82,6 +82,18 @@ With five services, service-to-service traffic is a new trust boundary:
 - Numbers: **TBD** — see [COST_AND_RATE_LIMITS.md](../../docs/operations/COST_AND_RATE_LIMITS.md).
 - Redis outage fallback behavior must not lock everyone out nor disable limits silently — define fallback (e.g., fail-open for non-auth, fail-closed for auth) — **[Recommendation]**, decision needed with Redis adoption (PRD §9).
 
+## 8b. Kong Port Exposure Rules (Production)
+
+| Port | Purpose | Dev Binding | Production Rule |
+|------|---------|-------------|-----------------|
+| 8000 | Kong Proxy (public traffic) | `127.0.0.1:8000` | May be published via reverse proxy (Nginx/Traefik/Cloudflare) with TLS + WAF |
+| 8001 | Kong Admin API | `127.0.0.1:8001` | **Never publish to host.** Access only via internal Docker network or VPN/Tailscale |
+| 8002 | Kong Manager GUI | `127.0.0.1:8002` | **Never publish to host.** Access only via internal Docker network or VPN/Tailscale |
+
+**Rationale:** Ports 8001 and 8002 give full control over Kong configuration (routes, plugins, auth). Exposing them publicly allows an attacker to reconfigure the gateway, disable security plugins, or open backdoors to internal services.
+
+**Implementation:** In production `docker-compose.yml`, omit port mappings for 8001 and 8002 entirely. Access Admin API/ GUI via `docker compose exec kong ...` or VPN/Tailscale only.
+
 ## 9. Secrets Management
 
 - No secrets in the repo, code, logs, metrics, traces, or error responses (PRD §6.2, §8 item 4).
