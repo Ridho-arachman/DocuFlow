@@ -1,0 +1,8 @@
+-- Migration: create refresh_tokens table (identity_db)
+-- Service: identity
+-- Down migration
+
+DROP INDEX IF EXISTS idx_refresh_tokens_expires_at;
+DROP INDEX IF EXISTS idx_refresh_tokens_token_hash;
+DROP INDEX IF EXISTS idx_refresh_tokens_user_id;
+DROP TABLE IF EXISTS refresh_tokens;
