@@ -49,47 +49,6 @@ impl JwtIssuer {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
         URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
     }
-
-    /// Verify an access token and return the user_id if valid.
-    pub fn verify_access_token(&self, token: &str) -> Result<Uuid, DomainError> {
-        let parts: Vec<&str> = token.split('.').collect();
-        if parts.len() != 3 {
-            return Err(DomainError::InvalidCredentials);
-        }
-
-        let signing_input = format!("{}.{}", parts[0], parts[1]);
-        let expected_sig = Self::sign(&self.secret, signing_input.as_bytes());
-
-        if expected_sig != parts[2] {
-            return Err(DomainError::InvalidCredentials);
-        }
-
-        let payload_bytes = JwtIssuer::base64url_decode(parts[1]).map_err(|e| {
-            error!(error = %e, "jwt payload base64 decode failed");
-            DomainError::InvalidCredentials
-        })?;
-
-        let payload: serde_json::Value = serde_json::from_slice(&payload_bytes)
-            .map_err(|e| {
-                error!(error = %e, "jwt payload json parse failed");
-                DomainError::InvalidCredentials
-            })?;
-
-        let sub = payload["sub"]
-            .as_str()
-            .ok_or(DomainError::InvalidCredentials)?;
-        let user_id = Uuid::parse_str(sub).map_err(|e| {
-            error!(error = %e, "jwt sub parse failed");
-            DomainError::InvalidCredentials
-        })?;
-
-        let exp = payload["exp"].as_i64().unwrap_or(0);
-        if Self::now_seconds() >= exp {
-            return Err(DomainError::RefreshTokenExpired);
-        }
-
-        Ok(user_id)
-    }
 }
 
 impl TokenIssuer for JwtIssuer {
@@ -130,6 +89,53 @@ impl TokenIssuer for JwtIssuer {
     ) -> Pin<Box<dyn Future<Output = Result<String, DomainError>> + Send + '_>> {
         Box::pin(async move {
             Ok(uuid::Uuid::new_v4().to_string())
+        })
+    }
+
+    fn verify_access_token(
+        &self,
+        token: &str,
+    ) -> Pin<Box<dyn Future<Output = Result<Uuid, DomainError>> + Send + '_>> {
+        let secret = self.secret.clone();
+        let token = token.to_string();
+        Box::pin(async move {
+            let parts: Vec<&str> = token.split('.').collect();
+            if parts.len() != 3 {
+                return Err(DomainError::InvalidCredentials);
+            }
+
+            let signing_input = format!("{}.{}", parts[0], parts[1]);
+            let expected_sig = Self::sign(&secret, signing_input.as_bytes());
+
+            if expected_sig != parts[2] {
+                return Err(DomainError::InvalidCredentials);
+            }
+
+            let payload_bytes = Self::base64url_decode(parts[1]).map_err(|e| {
+                error!(error = %e, "jwt payload base64 decode failed");
+                DomainError::InvalidCredentials
+            })?;
+
+            let payload: serde_json::Value = serde_json::from_slice(&payload_bytes)
+                .map_err(|e| {
+                    error!(error = %e, "jwt payload json parse failed");
+                    DomainError::InvalidCredentials
+                })?;
+
+            let sub = payload["sub"]
+                .as_str()
+                .ok_or(DomainError::InvalidCredentials)?;
+            let user_id = Uuid::parse_str(sub).map_err(|e| {
+                error!(error = %e, "jwt sub parse failed");
+                DomainError::InvalidCredentials
+            })?;
+
+            let exp = payload["exp"].as_i64().unwrap_or(0);
+            if Self::now_seconds() >= exp {
+                return Err(DomainError::RefreshTokenExpired);
+            }
+
+            Ok(user_id)
         })
     }
 }

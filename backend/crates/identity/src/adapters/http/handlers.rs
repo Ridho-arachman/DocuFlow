@@ -6,7 +6,9 @@ use crate::application::use_cases::{
     LoginInput, LogoutInput, RefreshInput, RegisterInput,
     RegisterUserUseCase, RefreshTokensUseCase, LoginUserUseCase, LogoutUseCase,
 };
+use crate::application::ports::TokenIssuer;
 use crate::domain::DomainError;
+use crate::adapters::http::auth::{authenticate, AuthUser};
 use axum::{
     extract::{State, Json},
     http::{header, HeaderMap, StatusCode},
@@ -17,6 +19,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::{error, instrument};
+use axum::body::Body;
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // State
@@ -28,6 +31,8 @@ pub struct AppState {
     pub login: Arc<dyn LoginUserUseCase + Send + Sync>,
     pub refresh: Arc<dyn RefreshTokensUseCase + Send + Sync>,
     pub logout: Arc<dyn LogoutUseCase + Send + Sync>,
+    pub users: Arc<dyn crate::application::ports::UserRepository + Send + Sync>,
+    pub issuer: Arc<dyn TokenIssuer + Send + Sync>,
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -101,7 +106,10 @@ fn map_error(e: DomainError) -> Response {
             (StatusCode::UNAUTHORIZED, "refresh token invalid")
         }
     };
-    (status, body).into_response()
+    Response::builder()
+        .status(status)
+        .body(body.into())
+        .unwrap()
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -170,27 +178,31 @@ pub async fn refresh(
     headers: HeaderMap,
     Json(body): Json<RefreshRequest>,
 ) -> impl IntoResponse {
-    let refresh_token = extract_refresh_token(&headers);
+    // Authenticate via JWT
+    match authenticate(&state, &headers).await {
+        Ok(_auth_user) => {
+            let input = RefreshInput {
+                refresh_token: extract_refresh_token(&headers),
+                platform: body.platform,
+            };
 
-    let input = RefreshInput {
-        refresh_token,
-        platform: body.platform,
-    };
-
-    match state.refresh.execute(input).await {
-        Ok(out) => {
-            let mut resp = AuthResponse {
-                user_id: String::new(),
-                access_token: out.access_token,
+            match state.refresh.execute(input).await {
+                Ok(out) => {
+                    let mut resp = AuthResponse {
+                        user_id: String::new(),
+                        access_token: out.access_token,
+                    }
+                    .into_response();
+                    resp.headers_mut().insert(
+                        header::SET_COOKIE,
+                        refresh_cookie(&out.refresh_token, false).parse().unwrap(),
+                    );
+                    resp
+                }
+                Err(e) => map_error(e),
             }
-            .into_response();
-            resp.headers_mut().insert(
-                header::SET_COOKIE,
-                refresh_cookie(&out.refresh_token, false).parse().unwrap(),
-            );
-            resp
         }
-        Err(e) => map_error(e),
+        Err(resp) => resp,
     }
 }
 
@@ -199,22 +211,31 @@ pub async fn logout(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let refresh_token = extract_refresh_token(&headers);
+    // Authenticate via JWT
+    match authenticate(&state, &headers).await {
+        Ok(_auth_user) => {
+            let refresh_token = extract_refresh_token(&headers);
 
-    let input = LogoutInput { refresh_token };
+            let input = LogoutInput { refresh_token };
 
-    match state.logout.execute(input).await {
-        Ok(_) => {
-            let mut resp = StatusCode::NO_CONTENT.into_response();
-            resp.headers_mut().insert(
-                header::SET_COOKIE,
-                format!("{}; HttpOnly; Path=/; Max-Age=0", REFRESH_COOKIE_NAME)
-                    .parse()
-                    .unwrap(),
-            );
-            resp
+            match state.logout.execute(input).await {
+                Ok(_) => {
+                    let mut resp = Response::builder()
+                        .status(StatusCode::NO_CONTENT)
+                        .body(Body::empty())
+                        .unwrap();
+                    resp.headers_mut().insert(
+                        header::SET_COOKIE,
+                        format!("{}; HttpOnly; Path=/; Max-Age=0", REFRESH_COOKIE_NAME)
+                            .parse()
+                            .unwrap(),
+                    );
+                    resp
+                }
+                Err(e) => map_error(e),
+            }
         }
-        Err(e) => map_error(e),
+        Err(resp) => resp,
     }
 }
 

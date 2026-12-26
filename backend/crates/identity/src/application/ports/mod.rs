@@ -61,6 +61,11 @@ pub trait TokenIssuer: Send + Sync {
     fn issue_refresh_token(
         &self,
     ) -> Pin<Box<dyn Future<Output = Result<String, DomainError>> + Send + '_>>;
+    /// Verify access token and return user_id if valid.
+    fn verify_access_token(
+        &self,
+        token: &str,
+    ) -> Pin<Box<dyn Future<Output = Result<uuid::Uuid, DomainError>> + Send + '_>>;
 }
 
 /// Port: publish domain events (outbox/AMQP).

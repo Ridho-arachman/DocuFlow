@@ -97,11 +97,15 @@ async fn main() -> anyhow::Result<()> {
         login: login_uc,
         refresh: refresh_uc,
         logout: logout_uc,
+        users: Arc::clone(&user_repo),
+        issuer: Arc::clone(&issuer),
     };
 
     let app = axum::Router::new()
+        // Public routes (no auth required)
         .route("/v1/auth/register", axum::routing::post(handlers::register))
         .route("/v1/auth/login", axum::routing::post(handlers::login))
+        // Auth-required routes (need valid JWT)
         .route("/v1/auth/refresh", axum::routing::post(handlers::refresh))
         .route("/v1/auth/logout", axum::routing::post(handlers::logout))
         .route("/healthz", axum::routing::get(|| async { "ok" }))
