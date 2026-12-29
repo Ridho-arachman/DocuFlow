@@ -21,8 +21,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Sinkronkan dengan deploy/Dockerfile.rust (RUST_VERSION=1.85-slim-bookworm)
-  RUST_VERSION: 1.85
+  # Sinkronkan dengan Dockerfile (ARG RUST_VERSION=1.88-slim-bookworm)
+  RUST_VERSION: 1.88
 
 jobs:
   # Job 1: Gerbang cepat & murah — format + lint. Gagal di sini = PR berhenti

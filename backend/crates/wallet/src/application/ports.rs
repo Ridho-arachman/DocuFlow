@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 /// Port: persist and query wallets with pessimistic locking support.
-/// 
+///
 /// The repository owns the transaction boundary for wallet mutations.
 /// All methods that mutate wallet state MUST use SELECT ... FOR UPDATE
 /// to prevent race conditions (ADR 002 §1).
@@ -17,7 +17,7 @@ pub trait WalletRepository: Send + Sync {
     async fn find_by_user_id(&self, user_id: Uuid) -> Result<Option<Wallet>, DomainError>;
 
     /// Find a wallet by user_id with FOR UPDATE lock (pessimistic locking).
-    /// 
+    ///
     /// This method MUST be called within a transaction that will be committed
     /// or rolled back by the caller. The lock prevents concurrent mutations
     /// until the transaction completes.
@@ -27,26 +27,26 @@ pub trait WalletRepository: Send + Sync {
     async fn create(&self, wallet: &Wallet) -> Result<(), DomainError>;
 
     /// Update wallet balance (assumes caller already holds FOR UPDATE lock).
-    /// 
+    ///
     /// The wallet's version field is incremented automatically.
     async fn update_balance(&self, wallet: &Wallet) -> Result<(), DomainError>;
 }
 
 /// Port: persist and query ledger entries (immutable audit trail).
-/// 
+///
 /// The ledger is append-only: no UPDATE or DELETE operations.
 /// Dedup guard (T-021, ADR 006): (reference_id, transaction_type) must be
 /// unique across all partitions, enforced by wallet_ledger_dedup table + trigger.
 #[async_trait]
 pub trait LedgerRepository: Send + Sync {
     /// Append a new ledger entry.
-    /// 
+    ///
     /// The dedup guard will reject duplicates (same reference_id + transaction_type)
     /// with a unique_violation error (SQLSTATE 23505).
     async fn append(&self, entry: &LedgerEntry) -> Result<(), DomainError>;
 
     /// Find ledger entries by reference_id and transaction_type.
-    /// 
+    ///
     /// Used for reconciliation and double-spend detection.
     async fn find_by_reference(
         &self,
@@ -63,21 +63,21 @@ pub trait LedgerRepository: Send + Sync {
     ) -> Result<Vec<LedgerEntry>, DomainError>;
 
     /// Sum ledger amounts for a user (for balance reconciliation).
-    /// 
+    ///
     /// Returns the sum of all ledger amounts (positive for TOPUP/REFUND,
     /// negative for DEBIT).
     async fn sum_by_user_id(&self, user_id: Uuid) -> Result<i64, DomainError>;
 }
 
 /// Port: idempotency keys for top-up operations (T-020, DATABASE.md §3.5).
-/// 
+///
 /// Scope: (user_id, operation, key) per PRD §5.
 /// Internal money calls (job → wallet debit/refund) do NOT use this table:
 /// their idempotency is the ledger unique constraint on job_id.
 #[async_trait]
 pub trait IdempotencyRepository: Send + Sync {
     /// Check if an idempotency key exists and return the cached response.
-    /// 
+    ///
     /// Returns:
     /// - Ok(Some(response)) if key exists and response is cached
     /// - Ok(None) if key does not exist or response expired
@@ -89,7 +89,7 @@ pub trait IdempotencyRepository: Send + Sync {
     ) -> Result<Option<CachedResponse>, DomainError>;
 
     /// Store an idempotency key with its response.
-    /// 
+    ///
     /// The key expires after `ttl` seconds.
     async fn store(
         &self,

@@ -8,7 +8,7 @@
 # Or via compose: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 # RUST_VERSION pinned/locked at Lead architecture review (2026-12-24). Bump deliberately.
-ARG RUST_VERSION=1.85-slim-bookworm
+ARG RUST_VERSION=1.88-slim-bookworm
 ARG RUNTIME_VERSION=bookworm-slim
 
 # ---------- Stage 1: builder ----------

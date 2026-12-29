@@ -20,7 +20,9 @@ use chrono::{Duration, Utc};
 use docuflow_wallet::adapters::{
     SqlxIdempotencyRepository, SqlxLedgerRepository, SqlxWalletRepository,
 };
-use docuflow_wallet::application::ports::{Clock, IdempotencyRepository, SystemClock, WalletRepository};
+use docuflow_wallet::application::ports::{
+    Clock, IdempotencyRepository, SystemClock, WalletRepository,
+};
 use docuflow_wallet::application::use_cases::{
     Debit, DebitInput, DebitUseCase, Refund, RefundInput, RefundUseCase, Topup, TopupInput,
     TopupUseCase,
@@ -384,7 +386,10 @@ async fn refund_credits_wallet_happy_path() {
         job_id: "job-001".to_string(),
     };
 
-    debit_use_case.execute(debit_input).await.expect("debit succeeds");
+    debit_use_case
+        .execute(debit_input)
+        .await
+        .expect("debit succeeds");
 
     // Then refund
     let refund_use_case = Refund {
@@ -398,11 +403,17 @@ async fn refund_credits_wallet_happy_path() {
         job_id: "job-001".to_string(),
     };
 
-    let result = refund_use_case.execute(refund_input).await.expect("refund succeeds");
+    let result = refund_use_case
+        .execute(refund_input)
+        .await
+        .expect("refund succeeds");
 
     assert_eq!(result.wallet.balance, 5_000); // Back to original
     assert_eq!(result.ledger_entry.amount, 1_000);
-    assert_eq!(result.ledger_entry.transaction_type, TransactionType::Refund);
+    assert_eq!(
+        result.ledger_entry.transaction_type,
+        TransactionType::Refund
+    );
 
     // Verify in DB
     let balance = get_balance(&pool, user_id).await;
@@ -598,7 +609,10 @@ async fn ledger_is_immutable() {
 
     // The original entry should still be retrievable
     let entry = ledger_repo
-        .find_by_reference(&original_entry.reference_id, original_entry.transaction_type)
+        .find_by_reference(
+            &original_entry.reference_id,
+            original_entry.transaction_type,
+        )
         .await
         .expect("find entry")
         .expect("entry exists");
