@@ -1,15 +1,25 @@
 -- Migration: create wallet_ledger table (wallet_db)
 -- Service: wallet
 -- Up migration
--- Task: T-020 (DATABASE.md §3.4)
+-- Task: T-020 (DATABASE.md §3.4); dedup trigger fix T-021 (ADR 006)
 -- 
 -- wallet_ledger is partitioned by month (created_at) for:
 -- - Efficient pruning of old partitions (retention policy TBD)
 -- - Better query performance on time-range scans
 -- - Partition routing verified: queries with created_at filter hit specific partitions
 --
--- Dedup guard: unique constraint on (reference_id, transaction_type) in non-partitioned
--- table to prevent duplicate DEBIT/REFUND per job_id (DATABASE.md §3.4, ADR 002)
+-- Dedup guard (T-021, ADR 006): a unique key on (reference_id, transaction_type)
+-- in a NON-partitioned wallet_ledger_dedup table. A partitioned table cannot
+-- carry a unique constraint that excludes the partition key, so the guard
+-- lives outside the partitioned table; the AFTER INSERT trigger inserts the
+-- key and lets a duplicate raise unique_violation (23505), which rejects the
+-- wallet_ledger INSERT — at-most-once DEBIT/REFUND per job_id, enforced
+-- structurally and across partitions (PRD §1.3 zero double-spend).
+--
+-- T-021 fix: the trigger must NOT use ON CONFLICT DO NOTHING. That silently
+-- accepted duplicates (a second DEBIT row per job_id was committed — double
+-- spend) instead of rejecting them. Proven by tests/ledger_dedup.rs before
+-- and after this fix.
 
 -- Create partitioned table (monthly partitions via PARTITION BY RANGE)
 CREATE TABLE wallet_ledger (
@@ -41,7 +51,9 @@ CREATE INDEX idx_wallet_ledger_created_at ON wallet_ledger (created_at DESC);
 CREATE INDEX idx_wallet_ledger_user_created ON wallet_ledger (user_id, created_at DESC);
 
 -- Dedup guard: prevent duplicate DEBIT/REFUND per job_id
--- Non-partitioned table for unique constraint (partitioned tables require partition key in unique constraint)
+-- Non-partitioned table so the unique key (reference_id, transaction_type)
+-- is enforced globally — a partitioned table cannot carry a unique constraint
+-- that excludes the partition key (DATABASE.md §3.4, ADR 006).
 CREATE TABLE wallet_ledger_dedup (
     reference_id VARCHAR(255) NOT NULL,
     transaction_type VARCHAR(20) NOT NULL,
@@ -50,14 +62,16 @@ CREATE TABLE wallet_ledger_dedup (
     PRIMARY KEY (reference_id, transaction_type)
 );
 
--- Trigger to insert into dedup table on wallet_ledger insert
+-- Trigger: insert the dedup key on every wallet_ledger INSERT. A duplicate
+-- key raises unique_violation (23505) which aborts the ledger INSERT
+-- (at-most-once per reference_id + transaction_type). No ON CONFLICT here —
+-- swallowing the conflict would accept the duplicate (T-021 bug fix, ADR 006).
 CREATE OR REPLACE FUNCTION wallet_ledger_dedup_trigger()
 RETURNS TRIGGER AS $$
 BEGIN
     INSERT INTO wallet_ledger_dedup (reference_id, transaction_type, created_at)
-    VALUES (NEW.reference_id, NEW.transaction_type, NEW.created_at)
-    ON CONFLICT (reference_id, transaction_type) DO NOTHING;
-    
+    VALUES (NEW.reference_id, NEW.transaction_type, NEW.created_at);
+
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;

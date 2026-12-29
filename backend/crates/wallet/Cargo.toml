@@ -5,3 +5,10 @@ edition.workspace = true
 
 # Skeleton crate (T-010): use cases land per TASKS.md; deps added with them.
 [dependencies]
+
+[dev-dependencies]
+# Integration tests only (tests/ledger_dedup.rs, T-021): schema-level proof
+# of the dedup guard against a real PostgreSQL 16. Runtime deps stay empty
+# until T-022 adds use cases.
+sqlx = { workspace = true }
+tokio = { workspace = true }

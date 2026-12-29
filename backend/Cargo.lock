@@ -380,6 +380,10 @@ version = "0.1.0"
 [[package]]
 name = "docuflow-wallet"
 version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "tokio",
+]
 
 [[package]]
 name = "dotenvy"
