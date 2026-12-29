@@ -68,8 +68,7 @@ impl TokenIssuer for JwtIssuer {
 
             let header = r#"{"alg":"HS256","typ":"JWT"}"#;
             let payload = format!(
-                r#"{{"sub":"{}","email":"{}","role":"{}","exp":{},"iat":{}}}"#,
-                user_id, email, role, exp, iat
+                r#"{{"sub":"{user_id}","email":"{email}","role":"{role}","exp":{exp},"iat":{iat}}}"#
             );
 
             let signing_input = format!(

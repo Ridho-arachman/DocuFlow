@@ -2,6 +2,7 @@
 //! Pure business rules: zero I/O, zero framework imports (CODE_STYLE.md §2).
 
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -45,16 +46,6 @@ impl TransactionType {
         }
     }
 
-    /// Parse from database string representation.
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "TOPUP" => Some(TransactionType::Topup),
-            "DEBIT" => Some(TransactionType::Debit),
-            "REFUND" => Some(TransactionType::Refund),
-            _ => None,
-        }
-    }
-
     /// Check if this transaction type increases balance (positive amount).
     pub fn is_credit(&self) -> bool {
         matches!(self, TransactionType::Topup | TransactionType::Refund)
@@ -63,6 +54,20 @@ impl TransactionType {
     /// Check if this transaction type decreases balance (negative amount).
     pub fn is_debit(&self) -> bool {
         matches!(self, TransactionType::Debit)
+    }
+}
+
+impl FromStr for TransactionType {
+    type Err = ();
+
+    /// Parse from database string representation.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "TOPUP" => Ok(TransactionType::Topup),
+            "DEBIT" => Ok(TransactionType::Debit),
+            "REFUND" => Ok(TransactionType::Refund),
+            _ => Err(()),
+        }
     }
 }
 

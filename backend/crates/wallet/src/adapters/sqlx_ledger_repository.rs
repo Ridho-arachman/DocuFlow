@@ -5,6 +5,7 @@ use crate::application::ports::LedgerRepository;
 use crate::domain::{DomainError, LedgerEntry, TransactionType};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
+use std::str::FromStr;
 use uuid::Uuid;
 
 /// SQLx-backed ledger repository.

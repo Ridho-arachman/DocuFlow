@@ -1,12 +1,10 @@
 //! Wallet use cases: top-up, debit, refund with FOR UPDATE locking.
-//! 
+//!
 //! All money-mutating operations use pessimistic locking (SELECT ... FOR UPDATE)
 //! to prevent race conditions (ADR 002 §1). The transaction boundary is owned by
 //! the use case, not the repository.
 
-use crate::application::ports::{
-    CachedResponse, Clock, IdempotencyRepository, LedgerRepository, WalletRepository,
-};
+use crate::application::ports::{Clock, IdempotencyRepository, LedgerRepository, WalletRepository};
 use crate::domain::{DomainError, LedgerEntry, TransactionType, Wallet};
 use async_trait::async_trait;
 use chrono::Utc;
@@ -37,6 +35,7 @@ pub trait RefundUseCase: Send + Sync {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 /// Input for top-up use case (simulated payment).
+#[derive(Clone)]
 pub struct TopupInput {
     pub user_id: Uuid,
     pub amount: i64,
@@ -50,7 +49,7 @@ pub struct TopupOutput {
 }
 
 /// Input for debit use case (job processing charge).
-/// 
+///
 /// Idempotency: the ledger dedup guard ensures at-most-once DEBIT per job_id.
 /// No idempotency key needed — reference_id = job_id is the natural key.
 pub struct DebitInput {
@@ -65,7 +64,7 @@ pub struct DebitOutput {
 }
 
 /// Input for refund use case (job failed, refund debit).
-/// 
+///
 /// Idempotency: the ledger dedup guard ensures at-most-once REFUND per job_id.
 /// Refund is a NEW ledger row (append-only), not a mutation of the debit.
 pub struct RefundInput {
@@ -84,7 +83,7 @@ pub struct RefundOutput {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 /// Top-up use case: credit wallet with simulated payment.
-/// 
+///
 /// Flow (ADR 002 §1):
 /// 1. Check idempotency key (return cached response if exists)
 /// 2. BEGIN transaction
@@ -109,7 +108,7 @@ impl TopupUseCase for Topup {
         let key = &input.idempotency_key;
 
         // Step 1: Check idempotency key
-        if let Some(cached) = self.idempotency.find(user_id, operation, key).await? {
+        if let Some(_cached) = self.idempotency.find(user_id, operation, key).await? {
             // Return cached response (replay)
             tracing::info!(
                 user_id = %user_id,
@@ -173,12 +172,15 @@ impl TopupUseCase for Topup {
             )
             .await?;
 
-        Ok(TopupOutput { wallet, ledger_entry: entry })
+        Ok(TopupOutput {
+            wallet,
+            ledger_entry: entry,
+        })
     }
 }
 
 /// Debit use case: charge wallet for job processing.
-/// 
+///
 /// Flow (ADR 002 §1, §2):
 /// 1. BEGIN transaction
 /// 2. SELECT wallet FOR UPDATE (pessimistic lock)
@@ -187,7 +189,7 @@ impl TopupUseCase for Topup {
 /// 5. INSERT ledger entry (DEBIT, negative amount, reference_id = job_id)
 /// 6. UPDATE wallet balance
 /// 7. COMMIT transaction
-/// 
+///
 /// Idempotency: ledger dedup guard ensures at-most-once DEBIT per job_id.
 /// Duplicate debit requests will fail with unique_violation (23505).
 pub struct Debit {
@@ -235,7 +237,7 @@ impl DebitUseCase for Debit {
 }
 
 /// Refund use case: refund a failed job's debit.
-/// 
+///
 /// Flow (ADR 002 §5):
 /// 1. BEGIN transaction
 /// 2. SELECT wallet FOR UPDATE (pessimistic lock)
@@ -243,7 +245,7 @@ impl DebitUseCase for Debit {
 /// 4. INSERT ledger entry (REFUND, positive amount, reference_id = job_id)
 /// 5. UPDATE wallet balance
 /// 6. COMMIT transaction
-/// 
+///
 /// Idempotency: ledger dedup guard ensures at-most-once REFUND per job_id.
 /// Refund is a NEW row (append-only), not a mutation of the original debit.
 pub struct Refund {
@@ -360,10 +362,9 @@ mod tests {
         async fn append(&self, entry: &LedgerEntry) -> Result<(), DomainError> {
             // Simulate dedup guard: check for duplicate (reference_id, transaction_type)
             let entries = self.entries.lock().unwrap();
-            if entries
-                .iter()
-                .any(|e| e.reference_id == entry.reference_id && e.transaction_type == entry.transaction_type)
-            {
+            if entries.iter().any(|e| {
+                e.reference_id == entry.reference_id && e.transaction_type == entry.transaction_type
+            }) {
                 return Err(DomainError::LedgerEntryExists(
                     entry.reference_id.clone(),
                     entry.transaction_type.as_str().to_string(),
@@ -462,7 +463,12 @@ mod tests {
             Ok(())
         }
 
-        async fn exists(&self, user_id: Uuid, operation: &str, key: &str) -> Result<bool, DomainError> {
+        async fn exists(
+            &self,
+            user_id: Uuid,
+            operation: &str,
+            key: &str,
+        ) -> Result<bool, DomainError> {
             let keys = self.keys.lock().unwrap();
             Ok(keys
                 .iter()
@@ -537,7 +543,10 @@ mod tests {
 
         // Second call with same key fails
         let result = use_case.execute(input).await;
-        assert!(matches!(result, Err(DomainError::IdempotencyKeyConflict(_))));
+        assert!(matches!(
+            result,
+            Err(DomainError::IdempotencyKeyConflict(_))
+        ));
     }
 
     #[tokio::test]
@@ -627,6 +636,9 @@ mod tests {
 
         assert_eq!(result.wallet.balance, 1000);
         assert_eq!(result.ledger_entry.amount, 500);
-        assert_eq!(result.ledger_entry.transaction_type, TransactionType::Refund);
+        assert_eq!(
+            result.ledger_entry.transaction_type,
+            TransactionType::Refund
+        );
     }
 }

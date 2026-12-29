@@ -16,18 +16,18 @@
 //! isolated schema per test (TESTING.md §3: fresh migrations per run, no
 //! shared mutable state).
 
-use chrono::{Duration, Utc};
 use docuflow_wallet::adapters::{
     SqlxIdempotencyRepository, SqlxLedgerRepository, SqlxWalletRepository,
 };
-use docuflow_wallet::application::ports::{Clock, IdempotencyRepository, SystemClock, WalletRepository};
+use docuflow_wallet::application::ports::{LedgerRepository, SystemClock, WalletRepository};
 use docuflow_wallet::application::use_cases::{
     Debit, DebitInput, DebitUseCase, Refund, RefundInput, RefundUseCase, Topup, TopupInput,
     TopupUseCase,
 };
-use docuflow_wallet::domain::{DomainError, TransactionType, Wallet};
+use docuflow_wallet::domain::{DomainError, TransactionType};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, Executor, PgConnection, PgPool, Row};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -107,7 +107,7 @@ async fn fresh_wallet_db() -> Option<(PgPool, String)> {
         .connect_with(
             sqlx::postgres::PgConnectOptions::from_str(&url)
                 .expect("valid URL")
-                .options(&format!("-csearch_path={schema}")),
+                .options([("search_path", schema.as_str())]),
         )
         .await
         .expect("create test pool");
@@ -273,7 +273,6 @@ async fn count_ledger(pool: &PgPool, user_id: Uuid) -> i64 {
 /// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 /// Happy path tests
 /// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 /// Test: top-up credits wallet (idempotent via idempotency_keys).
 #[tokio::test]
 async fn topup_credits_wallet_happy_path() {
@@ -369,8 +368,8 @@ async fn refund_credits_wallet_happy_path() {
     let user_id = Uuid::new_v4();
     create_wallet(&pool, user_id, 5_000).await;
 
-    let wallet_repo = Arc::new(SqlxWalletRepository::new(pool.clone()));
-    let ledger_repo = Arc::new(SqlxLedgerRepository::new(pool.clone()));
+    let wallet_repo: Arc<dyn WalletRepository> = Arc::new(SqlxWalletRepository::new(pool.clone()));
+    let ledger_repo: Arc<dyn LedgerRepository> = Arc::new(SqlxLedgerRepository::new(pool.clone()));
 
     // First debit
     let debit_use_case = Debit {
@@ -384,7 +383,10 @@ async fn refund_credits_wallet_happy_path() {
         job_id: "job-001".to_string(),
     };
 
-    debit_use_case.execute(debit_input).await.expect("debit succeeds");
+    debit_use_case
+        .execute(debit_input)
+        .await
+        .expect("debit succeeds");
 
     // Then refund
     let refund_use_case = Refund {
@@ -398,11 +400,17 @@ async fn refund_credits_wallet_happy_path() {
         job_id: "job-001".to_string(),
     };
 
-    let result = refund_use_case.execute(refund_input).await.expect("refund succeeds");
+    let result = refund_use_case
+        .execute(refund_input)
+        .await
+        .expect("refund succeeds");
 
     assert_eq!(result.wallet.balance, 5_000); // Back to original
     assert_eq!(result.ledger_entry.amount, 1_000);
-    assert_eq!(result.ledger_entry.transaction_type, TransactionType::Refund);
+    assert_eq!(
+        result.ledger_entry.transaction_type,
+        TransactionType::Refund
+    );
 
     // Verify in DB
     let balance = get_balance(&pool, user_id).await;
@@ -417,7 +425,6 @@ async fn refund_credits_wallet_happy_path() {
 /// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 /// Invariant tests
 /// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
 /// Test: balance >= 0 invariant (debit rejects insufficient balance).
 #[tokio::test]
 async fn debit_rejects_insufficient_balance() {
@@ -566,13 +573,13 @@ async fn ledger_is_immutable() {
     let user_id = Uuid::new_v4();
     create_wallet(&pool, user_id, 10_000).await;
 
-    let wallet_repo = Arc::new(SqlxWalletRepository::new(pool.clone()));
-    let ledger_repo = Arc::new(SqlxLedgerRepository::new(pool.clone()));
+    let wallet_repo: Arc<dyn WalletRepository> = Arc::new(SqlxWalletRepository::new(pool.clone()));
+    let ledger_repo: Arc<dyn LedgerRepository> = Arc::new(SqlxLedgerRepository::new(pool.clone()));
 
     // Create a ledger entry
     let debit_use_case = Debit {
-        wallets: wallet_repo,
-        ledger: ledger_repo,
+        wallets: Arc::clone(&wallet_repo),
+        ledger: Arc::clone(&ledger_repo),
     };
 
     let input = DebitInput {
@@ -598,7 +605,10 @@ async fn ledger_is_immutable() {
 
     // The original entry should still be retrievable
     let entry = ledger_repo
-        .find_by_reference(&original_entry.reference_id, original_entry.transaction_type)
+        .find_by_reference(
+            &original_entry.reference_id,
+            original_entry.transaction_type,
+        )
         .await
         .expect("find entry")
         .expect("entry exists");
