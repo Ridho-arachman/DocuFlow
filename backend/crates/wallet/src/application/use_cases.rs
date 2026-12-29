@@ -96,6 +96,15 @@ pub struct RefundOutput {
 /// 6. UPDATE wallet balance
 /// 7. COMMIT transaction
 /// 8. Store idempotency key + response
+///
+/// Idempotency atomicity note: this use case's `find` (step 1) runs outside the
+/// wallet transaction, so find→store is not a single atomic claim here. The
+/// transport-layer `idempotency_middleware` (crates/common, T-023) owns the
+/// atomic claim — it `reserve`s the key BEFORE executing the handler and replays
+/// on hit — so an HTTP top-up executed through that middleware is safe from
+/// double-charge. This domain-layer `find`/`store` is a secondary guard; `store`
+/// uses `ON CONFLICT DO NOTHING` so a duplicate key never creates a second row.
+/// Do not weaken the `ON CONFLICT` or the `FOR UPDATE` lock (T-022/T-024).
 pub struct Topup {
     pub wallets: Arc<dyn WalletRepository>,
     pub ledger: Arc<dyn LedgerRepository>,
@@ -112,10 +121,13 @@ impl TopupUseCase for Topup {
 
         // Step 1: Check idempotency key
         if let Some(_cached) = self.idempotency.find(user_id, operation, key).await? {
-            // Return cached response (replay)
+            // Return cached response (replay).
+            //
+            // Security (T-023 LOW / SECURITY.md): never log the raw idempotency key;
+            // log only its presence so the value cannot leak into logs/metrics/traces.
             tracing::info!(
                 user_id = %user_id,
-                key = %key,
+                idempotency_key_present = true,
                 "idempotency key hit — returning cached response"
             );
             // For now, we don't cache the full response; just reject duplicates.

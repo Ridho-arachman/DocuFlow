@@ -41,6 +41,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - T-021 (2026-12-29): `wallet_ledger_dedup_trigger()` no longer swallows duplicates — the T-020 trigger used `ON CONFLICT (reference_id, transaction_type) DO NOTHING`, so a duplicate ledger INSERT was **committed** (verified live on postgres:16: two DEBIT rows / sum −1000 for one `job_id`, i.e. double spend; the T-020 CHANGELOG claim "unique constraints prevent duplicate DEBIT/REFUND per job_id" was incorrect — only the dedup table's own PK was unique). Fix (in-place in migration `20261229000004`, pre-release/same-cycle, rollback note in ADR 006 §3): drop the `ON CONFLICT` clause so the dedup PK violation (23505) aborts the ledger INSERT. Regression-test-first: `ledger_dedup.rs` rejection scenarios FAILED before the fix (4/5), 7/7 PASS after. Refs T-021, ADR 006.
 
+### Security
+
+- T-023-BE-02 (2026-12-30): idempotency security hardening (crates/common + wallet):
+  - **IDOR / broken access control fixed:** `user_id`/`operation` now come ONLY from the trusted auth-layer `IdempotencyScope` extension; middleware returns `401` when absent; client `x-idempotency-user` / `x-idempotency-operation` headers are stripped and never trusted (`idempotency.rs`).
+  - **`Idempotency-Key` validation:** non-empty, ≤ 255 (`VARCHAR(255)`), safe charset `[A-Za-z0-9._-]`; invalid ⇒ `400`, never truncated.
+  - **Body cap:** ≤ 1 MiB buffered before `to_bytes`; oversized ⇒ `413`.
+  - **Per-user key cap:** `MAX_ACTIVE_KEYS_PER_USER` (default 1000) in `reserve`; exceeded ⇒ `429`; expired rows pruned per-scope on conflict + `prune_expired()`.
+  - **Logging:** raw idempotency key no longer logged in `Topup` (logs hash/presence only).
+  - Tests: `crates/common/tests/idempotency.rs` — 9/9 pass incl. 5 new security tests (401 fail-closed, forged-user cannot read another's cache, invalid key 400, oversized body 413) and all 4 existing (replay, 409, scope, expiry, concurrency). Refs T-023, T-024, DATABASE.md §3.5, API.md §7, SECURITY.md.
+
 ### Notes
 
 - No application code exists yet. Implementation begins per [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) Phase 1.

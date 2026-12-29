@@ -44,52 +44,59 @@ const MAX_RESERVE_RETRIES: u32 = 200;
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 pub const IDEMPOTENCY_KEY_HEADER: HeaderName = HeaderName::from_static("idempotency-key");
-pub const IDEMPOTENCY_USER_HEADER: HeaderName = HeaderName::from_static("x-idempotency-user");
-pub const IDEMPOTENCY_OPERATION_HEADER: HeaderName =
-    HeaderName::from_static("x-idempotency-operation");
 
-/// Authentication/context supplied upstream (e.g. by an auth middleware that resolves
-/// the JWT to a user_id, and the route to the operation). The idempotency middleware
-/// reads this from request extensions and combines it with the `Idempotency-Key` header.
-#[derive(Debug, Clone)]
-pub struct IdempotencyContext {
-    pub user_id: Uuid,
-    pub operation: String,
-}
+/// Client-supplied headers that the idempotency middleware deliberately ignores and
+/// strips from the request. User/operation identity MUST come from the trusted
+/// auth-layer extension (`IdempotencyScope`), never from these headers — otherwise a
+/// client can forge another user's or operation's idempotency scope (IDOR / broken
+/// access control, T-023 HIGH).
+pub const IGNORED_CLIENT_HEADERS: [HeaderName; 2] = [
+    HeaderName::from_static("x-idempotency-user"),
+    HeaderName::from_static("x-idempotency-operation"),
+];
 
-/// Full idempotency scope: `(user_id, operation, key)` (DATABASE.md §3.5 / API.md §7).
+/// Trusted identity + operation, populated ONLY by the auth layer (e.g. after JWT
+/// verification) and stored in request extensions. The idempotency middleware reads
+/// this extension and FAILS CLOSED (401) when it is absent. Client headers are never
+/// consulted for user/operation. Combined with the `Idempotency-Key` header the full
+/// scope is `(user_id, operation, key)` (DATABASE.md §3.5 / API.md §7).
 #[derive(Debug, Clone)]
 pub struct IdempotencyScope {
     pub user_id: Uuid,
     pub operation: String,
-    pub key: String,
 }
 
-/// Axum middleware that extracts `user_id`/`operation` from the `x-idempotency-user` and
-/// `x-idempotency-operation` headers and stores them in request extensions for the
-/// idempotency middleware to consume. In production these are set by the auth layer.
-pub async fn idempotency_context_middleware(
-    mut request: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    // Extract owned values from headers first so the immutable header borrows end
-    // before we mutably borrow `request.extensions()`.
-    let user_id = request
-        .headers()
-        .get(IDEMPOTENCY_USER_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| Uuid::parse_str(s).ok());
-    let operation = request
-        .headers()
-        .get(IDEMPOTENCY_OPERATION_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
-    if let (Some(user_id), Some(operation)) = (user_id, operation) {
-        request
-            .extensions_mut()
-            .insert(IdempotencyContext { user_id, operation });
+/// Idempotency key validation limits (DATABASE.md §3.5: `key VARCHAR(255)`;
+/// API.md §7: the key is a client-generated UUID; we accept the safe subset
+/// `[A-Za-z0-9._-]` and never silently truncate).
+pub const MAX_KEY_LENGTH: usize = 255;
+
+/// Maximum request body buffered by the idempotency middleware before fingerprinting.
+/// Bodies larger than this are rejected with 413 so a client cannot exhaust memory
+/// via `to_bytes(body, usize::MAX)` (resource consumption, T-024 MEDIUM).
+pub const MAX_BODY_BYTES: usize = 1_048_576; // 1 MiB
+
+/// Maximum number of active (non-expired) idempotency keys a single user may hold.
+/// Soft cap against unbounded key exploitation (T-024 MEDIUM). Enforced in
+/// `SqlxIdempotencyStore::reserve`; reports `StoreError::Capacity` (mapped to 429).
+pub const MAX_ACTIVE_KEYS_PER_USER: u64 = 1_000;
+
+/// Validate a client-supplied `Idempotency-Key`. Rejected (never truncated) when
+/// empty, longer than `VARCHAR(255)`, or outside the safe charset.
+fn validate_idempotency_key(key: &str) -> Result<(), StatusCode> {
+    if key.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
     }
-    Ok(next.run(request).await)
+    if key.len() > MAX_KEY_LENGTH {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if !key
+        .bytes()
+        .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(())
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -127,14 +134,18 @@ pub trait IdempotencyStore: Send + Sync {
     /// `Replay`) or `Conflict` (different body). No effect is executed twice.
     async fn reserve(
         &self,
-        scope: &IdempotencyScope,
+        user_id: &Uuid,
+        operation: &str,
+        key: &str,
         request_hash: &str,
     ) -> Result<Outcome, StoreError>;
 
     /// Publish the successful handler response for a claimed key.
     async fn publish(
         &self,
-        scope: &IdempotencyScope,
+        user_id: &Uuid,
+        operation: &str,
+        key: &str,
         status: u16,
         body: &[u8],
         request_hash: &str,
@@ -142,13 +153,20 @@ pub trait IdempotencyStore: Send + Sync {
 
     /// Remove a processing claim so the key is reusable (handler failure does not
     /// consume the key — ERROR_STATES.md §3).
-    async fn delete_claim(&self, scope: &IdempotencyScope) -> Result<(), StoreError>;
+    async fn delete_claim(
+        &self,
+        user_id: &Uuid,
+        operation: &str,
+        key: &str,
+    ) -> Result<(), StoreError>;
 }
 
 #[derive(Debug, Error)]
 pub enum StoreError {
     #[error("idempotency store error: {0}")]
     Store(String),
+    #[error("idempotency capacity limit: {0}")]
+    Capacity(String),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 }
@@ -160,11 +178,16 @@ pub enum StoreError {
 /// Axum idempotency middleware.
 ///
 /// Wrap routes that require idempotency (e.g. `jobs/{id}/confirm`, `wallet/top-up`).
-/// An upstream layer must install `IdempotencyContext` in request extensions
-/// (see `idempotency_context_middleware`).
+/// An upstream/auth layer MUST install `IdempotencyScope` in request extensions
+/// (user_id + operation, resolved server-side from the JWT + route). The middleware
+/// FAILS CLOSED (401) when the trusted scope is absent; `x-idempotency-user` /
+/// `x-idempotency-operation` client headers are stripped and never trusted.
 ///
 /// Behaviour:
-///  - no `Idempotency-Key` header or no context ⇒ request passes through untouched;
+///  - no trusted scope ⇒ `401 UNAUTHORIZED` (fail closed);
+///  - no `Idempotency-Key` header ⇒ request passes through untouched;
+///  - invalid key (empty / >255 / unsafe chars) ⇒ `400`;
+///  - body > 1 MiB ⇒ `413 PAYLOAD_TOO_LARGE`;
 ///  - cached hit with same body ⇒ replay cached status/body, handler not executed;
 ///  - cached hit with different body ⇒ `409`;
 ///  - no cache entry ⇒ execute handler; on success (200/202) cache and return;
@@ -174,37 +197,51 @@ pub async fn idempotency_middleware(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let context = match request.extensions().get::<IdempotencyContext>().cloned() {
-        Some(c) => c,
-        None => return Ok(next.run(request).await),
+    // Trusted identity + operation come ONLY from the auth-layer extension
+    // (`IdempotencyScope`, set after JWT verification). FAIL CLOSED when absent —
+    // never trust client-supplied user/operation (T-023 HIGH: IDOR / broken access
+    // control).
+    let scope = match request.extensions().get::<IdempotencyScope>().cloned() {
+        Some(s) => s,
+        None => return Err(StatusCode::UNAUTHORIZED),
     };
-    let key = match request
-        .headers()
+
+    let (mut parts, body) = request.into_parts();
+
+    // Strip client-supplied scope headers so they can never forge (user, operation).
+    for h in &IGNORED_CLIENT_HEADERS {
+        parts.headers.remove(h);
+    }
+
+    // Validate Idempotency-Key if present (never silently truncate). Absent key =>
+    // the request passes through untouched (idempotency is opt-in).
+    let key = match parts
+        .headers
         .get(IDEMPOTENCY_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
-        .filter(|k| !k.is_empty())
     {
-        Some(k) => k.to_string(),
-        None => return Ok(next.run(request).await),
-    };
-    let scope = IdempotencyScope {
-        user_id: context.user_id,
-        operation: context.operation,
-        key,
+        Some(k) => {
+            validate_idempotency_key(k)?;
+            k.to_string()
+        }
+        None => return Ok(next.run(Request::from_parts(parts, body)).await),
     };
 
     // Buffer the request body and fingerprint it (SHA-256 hex) so reuse with a
-    // different body is detectable as IDEMPOTENCY_KEY_REUSED.
-    let (parts, body) = request.into_parts();
-    let bytes = to_bytes(body, usize::MAX)
+    // different body is detectable as IDEMPOTENCY_KEY_REUSED. Cap the body at
+    // MAX_BODY_BYTES *before* `to_bytes` (T-024 MEDIUM: reject oversized bodies).
+    let bytes = to_bytes(body, MAX_BODY_BYTES)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
     let request_hash = sha256_hex(&bytes);
     let request = Request::from_parts(parts, Body::from(bytes));
 
     let mut retries = 0;
     loop {
-        match store.reserve(&scope, &request_hash).await {
+        match store
+            .reserve(&scope.user_id, &scope.operation, &key, &request_hash)
+            .await
+        {
             Ok(Outcome::Replay(cached)) => return build_cached_response(&cached),
             Ok(Outcome::Reserved) => break,
             Ok(Outcome::Conflict) => return Ok(conflict_response()),
@@ -218,10 +255,13 @@ pub async fn idempotency_middleware(
                 tokio::task::yield_now().await;
                 continue;
             }
-            Err(e) => {
-                tracing::error!(error = %e, "idempotency store failed");
-                return Err(StatusCode::INTERNAL_SERVER_ERROR);
-            }
+            Err(e) => match e {
+                StoreError::Capacity(_) => return Err(StatusCode::TOO_MANY_REQUESTS),
+                _ => {
+                    tracing::error!(error = %e, "idempotency store failed");
+                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                }
+            },
         }
     }
 
@@ -240,11 +280,20 @@ pub async fn idempotency_middleware(
             }
         };
         let _ = store
-            .publish(&scope, status.as_u16(), &resp_bytes, &request_hash)
+            .publish(
+                &scope.user_id,
+                &scope.operation,
+                &key,
+                status.as_u16(),
+                &resp_bytes,
+                &request_hash,
+            )
             .await;
         Ok(Response::from_parts(resp_parts, Body::from(resp_bytes)))
     } else {
-        let _ = store.delete_claim(&scope).await;
+        let _ = store
+            .delete_claim(&scope.user_id, &scope.operation, &key)
+            .await;
         Ok(response)
     }
 }
@@ -294,13 +343,27 @@ impl SqlxIdempotencyStore {
     pub fn new(pool: sqlx::PgPool) -> Self {
         Self { pool }
     }
+
+    /// Proactively remove expired idempotency rows so expired keys can be reused and
+    /// the table does not grow unboundedly. Intended to be invoked periodically
+    /// (e.g. a scheduled cleanup job) — see `MAX_ACTIVE_KEYS_PER_USER` and the
+    /// per-scope purge inside `reserve`. Nginx-level rate limiting remains a
+    /// separate concern (tracked in T-062) and is not enforced here.
+    pub async fn prune_expired(&self) -> Result<u64, StoreError> {
+        let res = sqlx::query("DELETE FROM idempotency_keys WHERE expires_at <= NOW()")
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected())
+    }
 }
 
 #[async_trait]
 impl IdempotencyStore for SqlxIdempotencyStore {
     async fn reserve(
         &self,
-        scope: &IdempotencyScope,
+        user_id: &Uuid,
+        operation: &str,
+        key: &str,
         request_hash: &str,
     ) -> Result<Outcome, StoreError> {
         loop {
@@ -313,9 +376,9 @@ impl IdempotencyStore for SqlxIdempotencyStore {
                    AND expires_at > NOW()
                  FOR UPDATE",
             )
-            .bind(scope.user_id)
-            .bind(&scope.operation)
-            .bind(&scope.key)
+            .bind(user_id)
+            .bind(operation)
+            .bind(key)
             .fetch_optional(&mut *tx)
             .await?;
 
@@ -341,6 +404,24 @@ impl IdempotencyStore for SqlxIdempotencyStore {
                     }
                 }
                 None => {
+                    // MEDIUM: cap active keys per user to prevent unbounded key
+                    // exploitation. Count non-expired rows for this user before
+                    // claiming a new key.
+                    let active: i64 = sqlx::query_scalar(
+                        "SELECT count(*) FROM idempotency_keys
+                         WHERE user_id = $1 AND expires_at > NOW()",
+                    )
+                    .bind(user_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if active >= MAX_ACTIVE_KEYS_PER_USER as i64 {
+                        tx.commit().await?;
+                        return Err(StoreError::Capacity(format!(
+                            "user {} has too many active idempotency keys (limit {})",
+                            user_id, MAX_ACTIVE_KEYS_PER_USER
+                        )));
+                    }
+
                     let res = sqlx::query(
                         "INSERT INTO idempotency_keys
                              (user_id, operation, key, response_status, response_body,
@@ -349,9 +430,9 @@ impl IdempotencyStore for SqlxIdempotencyStore {
                                  NOW() + ($6 * interval '1 second'))
                          ON CONFLICT (user_id, operation, key) DO NOTHING",
                     )
-                    .bind(scope.user_id)
-                    .bind(&scope.operation)
-                    .bind(&scope.key)
+                    .bind(user_id)
+                    .bind(operation)
+                    .bind(key)
                     .bind(STATUS_PROCESSING)
                     .bind(request_hash)
                     .bind(IDEMPOTENCY_TTL_SECONDS)
@@ -371,9 +452,9 @@ impl IdempotencyStore for SqlxIdempotencyStore {
                              WHERE user_id = $1 AND operation = $2 AND key = $3
                                AND expires_at <= NOW()",
                         )
-                        .bind(scope.user_id)
-                        .bind(&scope.operation)
-                        .bind(&scope.key)
+                        .bind(user_id)
+                        .bind(operation)
+                        .bind(key)
                         .execute(&mut *tx)
                         .await?;
                         tx.commit().await?;
@@ -387,7 +468,9 @@ impl IdempotencyStore for SqlxIdempotencyStore {
 
     async fn publish(
         &self,
-        scope: &IdempotencyScope,
+        user_id: &Uuid,
+        operation: &str,
+        key: &str,
         status: u16,
         body: &[u8],
         _request_hash: &str,
@@ -400,24 +483,29 @@ impl IdempotencyStore for SqlxIdempotencyStore {
         )
         .bind(status as i32)
         .bind(String::from_utf8_lossy(body).into_owned())
-        .bind(scope.user_id)
-        .bind(&scope.operation)
-        .bind(&scope.key)
+        .bind(user_id)
+        .bind(operation)
+        .bind(key)
         .bind(STATUS_PROCESSING)
         .execute(&self.pool)
         .await?;
         Ok(())
     }
 
-    async fn delete_claim(&self, scope: &IdempotencyScope) -> Result<(), StoreError> {
+    async fn delete_claim(
+        &self,
+        user_id: &Uuid,
+        operation: &str,
+        key: &str,
+    ) -> Result<(), StoreError> {
         sqlx::query(
             "DELETE FROM idempotency_keys
              WHERE user_id = $1 AND operation = $2 AND key = $3
                AND response_status = $4",
         )
-        .bind(scope.user_id)
-        .bind(&scope.operation)
-        .bind(&scope.key)
+        .bind(user_id)
+        .bind(operation)
+        .bind(key)
         .bind(STATUS_PROCESSING)
         .execute(&self.pool)
         .await?;

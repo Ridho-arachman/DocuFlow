@@ -111,28 +111,28 @@ async fn apply_direction(pool: &PgPool, schema: &str, direction: &str) {
 }
 
 async fn table_exists(pool: &PgPool, name: &str) -> bool {
-        sqlx::query(
-            "SELECT count(*) AS n FROM information_schema.tables
+    sqlx::query(
+        "SELECT count(*) AS n FROM information_schema.tables
              WHERE table_schema = current_schema() AND table_name = $1",
-        )
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .map(|r| r.try_get::<i64, _>("n").unwrap_or(0) > 0)
-        .unwrap_or(false)
-    }
+    )
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .map(|r| r.try_get::<i64, _>("n").unwrap_or(0) > 0)
+    .unwrap_or(false)
+}
 
 async fn constraint_exists(pool: &PgPool, name: &str) -> bool {
-        sqlx::query(
-            "SELECT count(*) AS n FROM pg_constraint
+    sqlx::query(
+        "SELECT count(*) AS n FROM pg_constraint
              WHERE conname = $1 AND connamespace = current_schema()::regnamespace",
-        )
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .map(|r| r.try_get::<i64, _>("n").unwrap_or(0) > 0)
-        .unwrap_or(false)
-    }
+    )
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .map(|r| r.try_get::<i64, _>("n").unwrap_or(0) > 0)
+    .unwrap_or(false)
+}
 
 #[tokio::test]
 async fn processing_db_migrations_up_and_down() {
@@ -170,22 +170,18 @@ async fn processing_db_migrations_up_and_down() {
     teardown(&pool, &schema).await;
 }
 
-async fn column_exists(
-    pool: &PgPool,
-    table: &str,
-    column: &str,
-) -> bool {
-        sqlx::query(
-            "SELECT count(*) AS n FROM information_schema.columns
+async fn column_exists(pool: &PgPool, table: &str, column: &str) -> bool {
+    sqlx::query(
+        "SELECT count(*) AS n FROM information_schema.columns
              WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2",
-        )
-        .bind(table)
-        .bind(column)
-        .fetch_one(pool)
-        .await
-        .map(|r| r.try_get::<i64, _>("n").unwrap_or(0) > 0)
-        .unwrap_or(false)
-    }
+    )
+    .bind(table)
+    .bind(column)
+    .fetch_one(pool)
+    .await
+    .map(|r| r.try_get::<i64, _>("n").unwrap_or(0) > 0)
+    .unwrap_or(false)
+}
 
 /// Split a SQL script into individual statements (honoring comments, string
 /// literals, identifiers, and dollar-quoted bodies).
