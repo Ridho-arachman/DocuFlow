@@ -27,7 +27,7 @@
 | T-014 | RBAC middleware (user/admin) + ownership scoping | P0 | T-013 | Cross-user access returns 404; admin routes gated | DONE — auth middleware extracts JWT from Authorization header or HttpOnly cookie, verifies signature, looks up user in DB. `require_admin` gates admin-only routes; `require_ownership` checks resource ownership. Applied to /v1/auth/refresh and /v1/auth/logout. Register/login remain public. |
 | T-015 | Observability bootstrap: tracing, metrics, correlation ID, /healthz /readyz | P1 | T-010 | Correlation ID flows request→log; health endpoints wired | DONE — tracing::trace_layer() adds correlation ID to spans; /healthz (liveness) + /readyz (DB+RabbitMQ readiness) via common::health; /metrics Prometheus endpoint via common::metrics; correlation ID echoed in response headers. All wired into identity service. |
 | T-016 | CI pipeline: fmt, clippy -D warnings, test, build, dependency scan | P0 | T-010 | PRs gated; scan reports clean | TODO |
-| T-017 | ADRs: 001-outbox, 002-saga/refund, 003-module-boundaries | P1 | T-010 | ADRs merged in docs/adr/ | TODO |
+| T-017 | ADRs: 001-outbox, 002-saga/refund, 003-module-boundaries | P1 | T-010 | ADRs merged in docs/adr/ | DONE — 3 ADRs created: 001-outbox.md (transactional outbox per service), 002-saga-refund.md (saga + refund policy), 003-module-boundaries.md (dependency rules + hexagonal per service) |
 
 ## Phase 2 — Wallet & Financial Correctness (Week 2)
 
