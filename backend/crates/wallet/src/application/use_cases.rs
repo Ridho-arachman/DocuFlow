@@ -4,9 +4,7 @@
 //! to prevent race conditions (ADR 002 §1). The transaction boundary is owned by
 //! the use case, not the repository.
 
-use crate::application::ports::{
-    CachedResponse, Clock, IdempotencyRepository, LedgerRepository, WalletRepository,
-};
+use crate::application::ports::{Clock, IdempotencyRepository, LedgerRepository, WalletRepository};
 use crate::domain::{DomainError, LedgerEntry, TransactionType, Wallet};
 use async_trait::async_trait;
 use chrono::Utc;
@@ -37,6 +35,7 @@ pub trait RefundUseCase: Send + Sync {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 /// Input for top-up use case (simulated payment).
+#[derive(Clone)]
 pub struct TopupInput {
     pub user_id: Uuid,
     pub amount: i64,
@@ -109,7 +108,7 @@ impl TopupUseCase for Topup {
         let key = &input.idempotency_key;
 
         // Step 1: Check idempotency key
-        if let Some(cached) = self.idempotency.find(user_id, operation, key).await? {
+        if let Some(_cached) = self.idempotency.find(user_id, operation, key).await? {
             // Return cached response (replay)
             tracing::info!(
                 user_id = %user_id,

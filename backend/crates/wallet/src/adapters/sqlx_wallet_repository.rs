@@ -4,7 +4,7 @@
 use crate::application::ports::WalletRepository;
 use crate::domain::{DomainError, Wallet};
 use async_trait::async_trait;
-use sqlx::{PgConnection, PgPool, Row};
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 /// SQLx-backed wallet repository.
