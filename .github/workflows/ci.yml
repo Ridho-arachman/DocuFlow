@@ -139,5 +139,10 @@ jobs:
         # changes that are out of scope for this phase. Ignore this advisory
         # and re-evaluate when upgrading sqlx. All other advisories still fail
         # the build.
+        # rsa (RUSTSEC-2023-0071) and libsqlite3-sys (RUSTSEC-2026-0459) enter
+        # only transitively via the unused sqlx mysql/sqlite features (we build
+        # with the postgres feature only, no rsa/sqlite usage in source).
+        # Triaged in CI-FIX-03; re-evaluate if MySQL/SQLite or RSA decryption
+        # is ever added.
         working-directory: backend
-        run: cargo audit --ignore RUSTSEC-2024-0436
+        run: cargo audit --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0459
