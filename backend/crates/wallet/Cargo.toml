@@ -3,12 +3,20 @@ name = "docuflow-wallet"
 version.workspace = true
 edition.workspace = true
 
-# Skeleton crate (T-010): use cases land per TASKS.md; deps added with them.
 [dependencies]
+# T-022: use cases with FOR UPDATE locking (ADR 002)
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
-# Integration tests only (tests/ledger_dedup.rs, T-021): schema-level proof
-# of the dedup guard against a real PostgreSQL 16. Runtime deps stay empty
-# until T-022 adds use cases.
+# Integration tests (tests/ledger_dedup.rs, T-021; tests/use_cases.rs, T-022)
 sqlx = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
