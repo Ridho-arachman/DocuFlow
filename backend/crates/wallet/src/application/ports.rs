@@ -4,32 +4,41 @@
 use crate::domain::{DomainError, LedgerEntry, TransactionType, Wallet};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use sqlx::{postgres::Postgres, Transaction};
 use uuid::Uuid;
 
 /// Port: persist and query wallets with pessimistic locking support.
 ///
 /// The repository owns the transaction boundary for wallet mutations.
-/// All methods that mutate wallet state MUST use SELECT ... FOR UPDATE
-/// to prevent race conditions (ADR 002 §1).
+/// All methods that mutate wallet state MUST hold the `FOR UPDATE` lock for
+/// the entire mutation (ledger append + balance update) in one transaction
+/// to prevent race conditions (ADR 002 §1, DATABASE.md §6).
 #[async_trait]
 pub trait WalletRepository: Send + Sync {
     /// Find a wallet by user_id (no lock).
     async fn find_by_user_id(&self, user_id: Uuid) -> Result<Option<Wallet>, DomainError>;
 
-    /// Find a wallet by user_id with FOR UPDATE lock (pessimistic locking).
-    ///
-    /// This method MUST be called within a transaction that will be committed
-    /// or rolled back by the caller. The lock prevents concurrent mutations
-    /// until the transaction completes.
-    async fn find_by_user_id_for_update(&self, user_id: Uuid) -> Result<Wallet, DomainError>;
+    /// Begin a transaction on the repository's connection pool.
+    async fn begin_transaction(&self) -> Result<Transaction<'_, Postgres>, DomainError>;
+
+    /// Lock a wallet by user_id with FOR UPDATE inside `tx`.
+    /// The caller must commit (or roll back) `tx` once the mutation is complete.
+    async fn lock_wallet_for_update(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        user_id: Uuid,
+    ) -> Result<Wallet, DomainError>;
 
     /// Create a new wallet for a user.
     async fn create(&self, wallet: &Wallet) -> Result<(), DomainError>;
 
-    /// Update wallet balance (assumes caller already holds FOR UPDATE lock).
-    ///
+    /// Update wallet balance inside `tx` (caller already holds FOR UPDATE).
     /// The wallet's version field is incremented automatically.
-    async fn update_balance(&self, wallet: &Wallet) -> Result<(), DomainError>;
+    async fn update_balance(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        wallet: &Wallet,
+    ) -> Result<(), DomainError>;
 }
 
 /// Port: persist and query ledger entries (immutable audit trail).
@@ -39,11 +48,15 @@ pub trait WalletRepository: Send + Sync {
 /// unique across all partitions, enforced by wallet_ledger_dedup table + trigger.
 #[async_trait]
 pub trait LedgerRepository: Send + Sync {
-    /// Append a new ledger entry.
+    /// Append a new ledger entry inside `tx`.
     ///
     /// The dedup guard will reject duplicates (same reference_id + transaction_type)
     /// with a unique_violation error (SQLSTATE 23505).
-    async fn append(&self, entry: &LedgerEntry) -> Result<(), DomainError>;
+    async fn append(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        entry: &LedgerEntry,
+    ) -> Result<(), DomainError>;
 
     /// Find ledger entries by reference_id and transaction_type.
     ///
