@@ -84,10 +84,7 @@ impl IntoResponse for AuthResponse {
 const REFRESH_COOKIE_NAME: &str = "docuflow_refresh";
 
 fn refresh_cookie(value: &str, secure: bool) -> String {
-    let mut cookie = format!(
-        "{}={}; HttpOnly; Path=/; SameSite=Lax",
-        REFRESH_COOKIE_NAME, value
-    );
+    let mut cookie = format!("{REFRESH_COOKIE_NAME}={value}; HttpOnly; Path=/; SameSite=Lax");
     if secure {
         cookie.push_str("; Secure");
     }
@@ -223,7 +220,7 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> impl I
                         .unwrap();
                     resp.headers_mut().insert(
                         header::SET_COOKIE,
-                        format!("{}; HttpOnly; Path=/; Max-Age=0", REFRESH_COOKIE_NAME)
+                        format!("{REFRESH_COOKIE_NAME}; HttpOnly; Path=/; Max-Age=0")
                             .parse()
                             .unwrap(),
                     );
@@ -246,7 +243,7 @@ fn extract_refresh_token(headers: &HeaderMap) -> String {
         .split(';')
         .find_map(|part| {
             let part = part.trim();
-            let prefix = format!("{}=", REFRESH_COOKIE_NAME);
+            let prefix = format!("{REFRESH_COOKIE_NAME}=");
             if part.starts_with(prefix.as_str()) {
                 part.split_once('=').map(|x| x.1.to_string())
             } else {
