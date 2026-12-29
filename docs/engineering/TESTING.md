@@ -23,6 +23,7 @@ CI runs unit + integration on every PR; E2E + load on merge to main / nightly.
 ## 3. Integration Testing (database)
 
 - Real PostgreSQL 16 container; migrations applied fresh per run.
+- DB integration tests read `DOCUFLOW_TEST_DATABASE_URL` (PostgreSQL 16) and **skip when unset**, so unit-only runs stay green; CI provides the service in the `test` job (T-021). First suite: `backend/crates/wallet/tests/ledger_dedup.rs` — dedup-guard rejection of duplicate DEBIT/REFUND per job, incl. duplicates landing in a different monthly partition (T-021, ADR 006).
 - Cover: pessimistic locking under concurrent debit (N goroutines/tasks racing on one wallet — final balance must equal start − N×cost, never negative), idempotency key replay, outbox insert+publish atomicity, partition routing of `wallet_ledger`, unique-reference constraint rejection of duplicate DEBIT/REFUND per job.
 - Invariant assertions after every financial scenario: `balance >= 0` and `sum(ledger) == balance`.
 

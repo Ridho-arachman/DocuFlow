@@ -9,7 +9,7 @@ Dev: ONE PostgreSQL 16 instance, five logical databases (created by `docker/post
 | Database | Owner service | Tables |
 |---|---|---|
 | `identity_db` | identity | `users`, `refresh_tokens` |
-| `wallet_db` | wallet | `wallets`, `wallet_ledger`, `idempotency_keys`, `outbox_events`, `tariffs` **[Proposed — PRD §2 admin tariff setting needs an owner; wallet is the money domain]** |
+| `wallet_db` | wallet | `wallets`, `wallet_ledger`, `wallet_ledger_dedup` (dedup guard, §3.4 / ADR 006), `idempotency_keys`, `outbox_events`, `tariffs` **[Proposed — PRD §2 admin tariff setting needs an owner; wallet is the money domain]** |
 | `job_db` | job | `jobs`, `outbox_events`, `idempotency_keys` |
 | `processing_db` | processing | `processed_messages` |
 | `notification_db` | notification | `webhook_deliveries`, `webhook_endpoints` **[Proposed — user webhook URL+secret storage]** |
@@ -85,7 +85,7 @@ A wallet row is created for every user at registration. Cross-service in 2.2.0: 
 
 Rules:
 - **Append-only.** No UPDATE/DELETE from application code. Correction = compensating entry (new REFUND row), per PRD §6.4.
-- Unique constraint on business reference to prevent duplicate debit/refund per job. PRD constraint note: unique constraints on partitioned tables must include the partition key. **[Proposed]** `UNIQUE (reference_id, transaction_type, created_at)` is not sufficient; use a dedup guard — recommended approach: unique index on `(reference_id, transaction_type)` in a **non-partitioned** `wallet_ledger_dedup` table, or include a generated partition-consistent key. Final choice is an **OPEN DECISION** to settle in Week 2 (see [TASKS.md](../../docs/operations/TASKS.md) T-204).
+- Unique constraint on business reference to prevent duplicate debit/refund per job. PRD constraint note: unique constraints on partitioned tables must include the partition key, so a ledger-local `UNIQUE (reference_id, transaction_type[, created_at])` is impossible/insufficient (`created_at` is execution time — duplicates at different timestamps, including in a **different monthly partition**, would slip through). **Resolved (T-021, [ADR 006](../adr/006-wallet-ledger-dedup.md)):** dedup guard = **non-partitioned** `wallet_ledger_dedup` table with `PRIMARY KEY (reference_id, transaction_type)` + `AFTER INSERT` trigger on `wallet_ledger` that inserts the new row's key; a duplicate raises `unique_violation` (SQLSTATE 23505) and the ledger INSERT is rejected — at-most-once DEBIT/REFUND per `job_id` is enforced structurally, across partitions and concurrency. The trigger must not swallow the conflict (`ON CONFLICT DO NOTHING` was a T-020 bug fixed in T-021; proven by `backend/crates/wallet/tests/ledger_dedup.rs`). The rejected alternative (partition-consistent generated key) cannot express cross-partition uniqueness without abandoning time-based partitioning.
 - Balance invariant (`balance >= 0`, sum(ledger) == balance) is verified by invariant tests — see [TESTING.md](../../docs/engineering/TESTING.md).
 
 ### 3.5 `idempotency_keys`
@@ -187,9 +187,9 @@ Every index added must appear in a migration with a comment stating the query it
 
 ## 6. Transactions & Locking (rev 2.2.0 — per-service atomicity + saga)
 
-- **Wallet mutations (wallet_db, strong):** `SELECT ... FOR UPDATE` on the wallet row (pessimistic locking, PRD §3.3/§6.1), then ledger insert + balance update + outbox insert in **one wallet_db transaction**. This remains the hard double-spend defense together with the ledger unique constraint on `(reference_id, transaction_type)`.
+- **Wallet mutations (wallet_db, strong):** `SELECT ... FOR UPDATE` on the wallet row (pessimistic locking, PRD §3.3/§6.1), then ledger insert + balance update + outbox insert in **one wallet_db transaction**. This remains the hard double-spend defense together with the ledger dedup guard on `(reference_id, transaction_type)` (`wallet_ledger_dedup` + trigger — §3.4, ADR 006).
 - **Confirm flow (no longer one global transaction):** job-service calls wallet `/internal/debit` (idempotent by `job_id`) → on success, a **job_db transaction** = job status `QUEUED` + outbox `JobCreated`. Cross-service consistency is saga-based with reconciliation for timeout/unknown outcomes (ARCHITECTURE.md §5). A failed enqueue after successful debit is compensated by an idempotent refund.
-- **Refund:** new ledger transaction (`REFUND`, positive amount) in wallet_db, never mutation/deletion of the debit; idempotent by `job_id` via the same unique constraint.
+- **Refund:** new ledger transaction (`REFUND`, positive amount) in wallet_db, never mutation/deletion of the debit; idempotent by `job_id` via the same dedup guard (§3.4).
 - Isolation level: default (`READ COMMITTED`) is sufficient with row locks on wallets — **[Recommendation]**, revisit if invariant tests show anomalies.
 - No long-running transactions around network calls (MinIO/RabbitMQ/other services) — every transaction is DB-local to its owning service.
 
@@ -204,7 +204,7 @@ Every index added must appear in a migration with a comment stating the query it
 
 1. `wallets.balance >= 0` always (DB CHECK + transactional locking).
 2. `wallets.balance == SUM(wallet_ledger.amount)` per user (invariant test; drift = P0 bug).
-3. At most one `DEBIT` ledger row per `job_id`; at most one `REFUND` per `job_id` (unique constraint — final mechanism TBD, §3.4).
+3. At most one `DEBIT` ledger row per `job_id`; at most one `REFUND` per `job_id` — enforced by the `wallet_ledger_dedup` guard + trigger (§3.4, ADR 006); proven by `backend/crates/wallet/tests/ledger_dedup.rs`.
 4. Job status transitions follow §4 (domain validation + test).
 5. No duplicate business effect per `processed_messages` key.
 6. Zero negative balance and zero lost credits under concurrency/load tests (PRD §1.3) — now also across the saga path: concurrent confirm + debit timeout + reconciliation must never yield debit-without-job or double-refund.
