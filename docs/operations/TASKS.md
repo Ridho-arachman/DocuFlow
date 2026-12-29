@@ -33,7 +33,7 @@
 
 | ID | Title | Priority | Dependencies | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| T-020 | Migrations: wallet_ledger (monthly partitioned), idempotency_keys | P0 | T-012 | Partition routing verified; constraints present | TODO |
+| T-020 | Migrations: wallet_ledger (monthly partitioned), idempotency_keys | P0 | T-012 | Partition routing verified; constraints present | DONE — migrations tested via docker postgres:16: wallet_ledger partitioned by month (initial partitions 2026-12, 2027-01, 2027-02), partition routing verified (query hit correct partition), dedup guard (wallet_ledger_dedup table + trigger), unique constraint (reference_id, transaction_type) prevents duplicate DEBIT/REFUND per job_id; idempotency_keys with (user_id, operation, key) scope, unique constraint verified; both migrations reversible (down scripts tested) |
 | T-021 | Ledger dedup constraint design (partitioned-table unique problem) + ADR | P0 | T-020 | Mechanism chosen & documented (DATABASE.md §3.4 updated); tests prove no double DEBIT/REFUND per job | TODO |
 | T-022 | Use cases: top-up (simulated), debit, refund with FOR UPDATE locking | P0 | T-020 | Atomic transactions; refunds are new rows; unit tests with fake ports | TODO |
 | T-023 | Idempotency middleware: (user, operation, key) scope + cached replay | P0 | T-022 | Replay returns cached response; key+body mismatch ⇒ 409 | TODO |
