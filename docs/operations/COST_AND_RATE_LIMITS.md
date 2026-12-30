@@ -29,10 +29,11 @@ Rules:
 
 | Limit | Value | Source |
 |---|---|---|
-| Max upload file size | TBD | PRD §9 open decision |
+| Max upload file size | 100 MB | ADR 007 (safe default, configurable via `DOCUFLOW_MAX_UPLOAD_BYTES`) |
 | Max files per batch (Desktop) | TBD (upload concurrency cap = 3 parallel, confirmed PRD §4.3B) | PRD §9 |
-| Max image dimensions / PDF pages per job | TBD | PRD §9 |
-| Per-job CPU/memory budget | TBD | PRD §9 |
+| Max image dimensions | 4096 × 4096 px | ADR 007 (configurable via `DOCUFLOW_MAX_IMAGE_WIDTH`/`DOCUFLOW_MAX_IMAGE_HEIGHT`) |
+| Max PDF pages per job | 100 pages | ADR 007 (configurable via `DOCUFLOW_MAX_PDF_PAGES`) |
+| Per-job CPU/memory budget | Not set | PRD §9 |
 | Max presigned URL validity | 5 minutes (confirmed) | PRD §4.2 |
 | Idempotency key TTL | TBD (recommend 24h) | — |
 | Wallet/top-up package sizes | TBD (MVP simulated top-up) | PRD §4.3A, §9 |
