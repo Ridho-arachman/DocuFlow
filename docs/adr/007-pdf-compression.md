@@ -29,7 +29,7 @@ Di lingkungan development ini (Windows), Ghostscript tidak terinstal dan tidak t
 
 ### 3. Keandalan
 
-`lopdf` 0.29 is a mature, actively maintained Rust library with comprehensive PDF reading/writing capabilities. It has been successfully used in production by multiple Rust projects. Ghostscript is battle-tested but introduces an external C dependency that can introduce stability and security concerns.
+`lopdf` (currently 0.48, upgraded from 0.29 for RUSTSEC-2026-0187) is a mature, actively maintained Rust library with comprehensive PDF reading/writing capabilities. It has been successfully used in production by multiple Rust projects. Ghostscript is battle-tested but introduces an external C dependency that can introduce stability and security concerns.
 
 ### 4. Performa untuk MVP
 
