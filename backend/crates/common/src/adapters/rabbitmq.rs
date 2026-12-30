@@ -17,7 +17,7 @@
 //!
 //! Zero business logic — infra transport only (CODE_STYLE §2).
 
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, FutureExt};
 use futures::StreamExt;
 use lapin::{
     options::{BasicPublishOptions, ExchangeDeclareOptions, QueueBindOptions, QueueDeclareOptions},
@@ -25,6 +25,7 @@ use lapin::{
     BasicProperties, Channel, Connection, ConnectionProperties, ExchangeKind,
 };
 use serde_json::Value;
+use std::panic::AssertUnwindSafe;
 use tracing::{error, info};
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -292,14 +293,17 @@ impl<H: FnMut(Value) -> BoxFuture<'static, Result<(), String>> + Send> JobConsum
             let payload: Value = serde_json::from_slice(&delivery.data).unwrap_or(Value::Null);
 
             let handler = &mut self.handler;
-            match handler(payload.clone()).await {
-                Ok(()) => {
+            let handler_future = handler(payload.clone());
+            // Panic boundary: a panic in one message must not kill the worker.
+            // Panic → nack (retry/DLQ path), worker stays alive.
+            match AssertUnwindSafe(handler_future).catch_unwind().await {
+                Ok(Ok(())) => {
                     delivery
                         .ack(lapin::options::BasicAckOptions::default())
                         .await
                         .ok();
                 }
-                Err(_err) => {
+                Ok(Err(_err)) => {
                     let decision =
                         publish_event(&self.channel, ROUTING_MAIN, &payload, attempts).await;
                     match decision {
@@ -319,6 +323,16 @@ impl<H: FnMut(Value) -> BoxFuture<'static, Result<(), String>> + Send> JobConsum
                                 .await;
                         }
                     }
+                }
+                Err(_panic) => {
+                    error!(
+                        target: "rabbitmq_consumer",
+                        attempts,
+                        "handler panicked → nack (retry/DLQ), worker stays alive"
+                    );
+                    let _ = delivery
+                        .nack(lapin::options::BasicNackOptions::default())
+                        .await;
                 }
             }
         }

@@ -177,11 +177,13 @@ fn detect_image_dimensions(data: &[u8]) -> Option<(u32, u32)> {
         return Some((width, height));
     }
     if data.starts_with(JPEG_SIGNATURE) {
-        // JPEG: SOF0 marker 0xFFC0, then length, then precision, height, width
+        // JPEG: SOF0 marker 0xFFC0, then length, then precision, height, width.
+        // Guard `i + 8 < data.len()` so `data[i + 5..=i + 8]` can never index
+        // out of bounds — a crafted 4-byte JPEG must not panic the worker.
         let mut i = 2;
-        while i < data.len() - 1 {
+        while i + 8 < data.len() {
             if data[i] == 0xff && data[i + 1] == 0xc0 {
-                // SOF0 found
+                // SOF0 found — i + 5..=i + 8 are in bounds by the loop guard above
                 let height = u16::from_be_bytes([data[i + 5], data[i + 6]]) as u32;
                 let width = u16::from_be_bytes([data[i + 7], data[i + 8]]) as u32;
                 return Some((width, height));
@@ -233,6 +235,30 @@ mod tests {
     fn detect_mime_from_magic_bytes_unknown() {
         let data = [0x00, 0x00, 0x00, 0x00];
         assert_eq!(detect_mime_from_magic_bytes(&data[..]), None);
+    }
+
+    #[test]
+    fn detect_image_dimensions_4byte_jpeg_does_not_panic() {
+        // Crafted 4-byte JPEG: magic bytes + SOF0 marker, truncated before
+        // height/width bytes. Must return None, not panic (MEDIUM finding).
+        let data = [0xff, 0xd8, 0xff, 0xc0];
+        assert_eq!(detect_image_dimensions(&data), None);
+    }
+
+    #[test]
+    fn detect_image_dimensions_truncated_sof0_returns_none() {
+        // SOF0 marker present but cut before height/width bytes → None.
+        let data = [0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08];
+        assert_eq!(detect_image_dimensions(&data), None);
+    }
+
+    #[test]
+    fn detect_image_dimensions_valid_sof0_returns_dimensions() {
+        // SOF0 at i=2: height from bytes[7,8]=16, width from bytes[9,10]=32.
+        let data = [
+            0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x10, 0x00, 0x20,
+        ];
+        assert_eq!(detect_image_dimensions(&data), Some((32, 16)));
     }
 
     #[test]

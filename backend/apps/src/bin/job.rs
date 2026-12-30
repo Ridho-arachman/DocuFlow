@@ -59,7 +59,7 @@ async fn main() -> anyhow::Result<()> {
 
     // ── Outbox poller (publish PENDING → RabbitMQ, mark PUBLISHED, T-034) ─
     let rabbitmq_url = std::env::var("DOCUFLOW_RABBITMQ_URL")
-        .unwrap_or_else(|_| "amqp://docuflow:dev-only-change-me@rabbitmq:5672/%2f".to_string());
+        .map_err(|_| anyhow::anyhow!("DOCUFLOW_RABBITMQ_URL not set"))?;
     let publisher = LapinPublisher::connect(&rabbitmq_url, "docuflow.events").await?;
     let poller: Arc<LapinOutboxPoller> = Arc::new(LapinOutboxPoller::new(
         pool.clone(),

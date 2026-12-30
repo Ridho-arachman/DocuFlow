@@ -2,6 +2,7 @@
 //! Wires config, tracing, SQLx processed_messages, S3 client, job HTTP client,
 //! ProcessJob use case, and RabbitMQ consumer. No business logic in main.
 
+use docuflow_common::adapters::rabbitmq::connect;
 use docuflow_common::{config::Config, tracing as docuflow_tracing};
 use docuflow_processing::adapters::{
     job_client::{JobClient, WalletRefundClient},
@@ -9,12 +10,11 @@ use docuflow_processing::adapters::{
     s3_client::S3ObjectStorage,
     sqlx_processed_messages::SqlxProcessedMessages,
 };
-use docuflow_processing::application::use_cases::{ProcessJob, ProcessJobUseCase};
 use docuflow_processing::application::ports::{
     JobStatusPort, ObjectStoragePort, ProcessedMessagesPort, WalletRefundPort,
 };
+use docuflow_processing::application::use_cases::{ProcessJob, ProcessJobUseCase};
 use docuflow_processing::domain::validation::ValidationConfig;
-use docuflow_common::adapters::rabbitmq::connect;
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 
@@ -50,8 +50,8 @@ async fn main() -> anyhow::Result<()> {
     let wallet_refund: Arc<dyn WalletRefundPort> = Arc::new(WalletRefundClient::from_env()?);
 
     // ── ProcessJob use case ─────────────────────────────────────────────
-    let raw_bucket = std::env::var("DOCUFLOW_S3_RAW_BUCKET")
-        .unwrap_or_else(|_| "raw-uploads".to_string());
+    let raw_bucket =
+        std::env::var("DOCUFLOW_S3_RAW_BUCKET").unwrap_or_else(|_| "raw-uploads".to_string());
     let processed_bucket = std::env::var("DOCUFLOW_S3_PROCESSED_BUCKET")
         .unwrap_or_else(|_| "processed-files".to_string());
     let max_upload_bytes: u64 = std::env::var("DOCUFLOW_MAX_UPLOAD_BYTES")
@@ -74,7 +74,7 @@ async fn main() -> anyhow::Result<()> {
 
     // ── RabbitMQ consumer (connect, declare topology, consume) ──────────
     let rabbitmq_url = std::env::var("DOCUFLOW_RABBITMQ_URL")
-        .unwrap_or_else(|_| "amqp://docuflow:dev-only-change-me@rabbitmq:5672/%2f".to_string());
+        .map_err(|_| anyhow::anyhow!("DOCUFLOW_RABBITMQ_URL not set"))?;
     let channel = connect(&rabbitmq_url).await?;
     let prefetch: u16 = std::env::var("DOCUFLOW_WORKER_PREFETCH")
         .unwrap_or_else(|_| "4".to_string())
