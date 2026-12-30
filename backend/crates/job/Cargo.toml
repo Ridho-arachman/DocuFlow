@@ -5,6 +5,8 @@ edition.workspace = true
 
 # Skeleton crate (T-010): use cases land per TASKS.md; deps added with them.
 [dependencies]
+serde.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 # Migration tests (T-030): apply job_db migrations against real PostgreSQL 16.
