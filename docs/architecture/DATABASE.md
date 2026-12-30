@@ -93,13 +93,24 @@ Rules:
 |---|---|---|
 | key | VARCHAR | PK **only within scope** — see below |
 | user_id | UUID | |
+| operation | VARCHAR | added (T-023); completes the `(user_id, operation, key)` scope |
 | response_status | INT | cached HTTP status |
 | response_body | JSONB | cached response body |
+| request_hash | VARCHAR(64) | added (T-023); hex SHA-256 fingerprint of the request body; detects idempotency-key reuse with a different body → `409 IDEMPOTENCY_KEY_REUSED` |
 | expires_at | TIMESTAMPTZ | TTL; prune expired rows (job — **[Proposed]**) |
 
-**Constraint (PRD §5, mandatory):** unique scope = `(user_id, operation, key)`. The PRD's `key VARCHAR PK` alone is insufficient; **[Proposed]** schema: `PRIMARY KEY (user_id, operation, key)` with an added `operation VARCHAR` column. Marked as schema refinement of the PRD — flag in ADR/CHANGELOG.
+**Constraint (PRD §5, mandatory):** unique scope = `(user_id, operation, key)` → `PRIMARY KEY (user_id, operation, key)`. The PRD's `key VARCHAR PK` alone is insufficient; **[Proposed]** schema refinement flagged in ADR/CHANGELOG.
+
+**Enforcement (crates/common, idempotency middleware — T-023/T-024):**
+- **Trusted identity, fail closed:** `user_id`/`operation` come ONLY from the auth-layer `IdempotencyScope` extension (resolved server-side from JWT + route). The middleware returns `401` when the trusted scope is absent; client `x-idempotency-user` / `x-idempotency-operation` headers are stripped and never trusted (fixes IDOR / broken access control).
+- **`Idempotency-Key` validation:** non-empty, length ≤ `VARCHAR(255)`, safe charset `[A-Za-z0-9._-]`; invalid ⇒ `400`, never silently truncated.
+- **Body cap:** request body buffered at most 1 MiB before `to_bytes`; oversized ⇒ `413 PAYLOAD_TOO_LARGE`.
+- **Per-user key cap:** `MAX_ACTIVE_KEYS_PER_USER` (default 1000) enforced in `SqlxIdempotencyStore::reserve`; exceeded ⇒ `429`. Expired rows purged per-scope on conflict and via `prune_expired()`.
+- Nginx-level rate limiting remains a separate concern (tracked in T-062); it is not enforced in the app.
 
 **Ownership (2.2.0):** the table exists in **`job_db`** (client `Idempotency-Key` for confirm) and **`wallet_db`** (top-up). Internal money calls (`job → wallet` debit/refund) do not use this table: their idempotency is the ledger unique constraint on `job_id` (§3.4) — at-most-once effect guaranteed structurally.
+
+**T-023 refinement:** `request_hash` (NOT NULL, default `''` for backfill safety) was added to `wallet_db.idempotency_keys` via migration `20261230000006_add_request_hash_to_idempotency_keys` (reversible). `job_db.idempotency_keys` includes `request_hash` from creation (migration `20261230000003_create_idempotency_keys`). The idempotency middleware (crates/common, T-023) writes the hash on cache and compares it on replay.
 
 ### 3.6 `outbox_events` (Transactional Outbox)
 | Column | Type | Notes |

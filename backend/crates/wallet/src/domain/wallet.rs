@@ -22,6 +22,8 @@ pub enum DomainError {
     LedgerEntryExists(String, String),
     #[error("idempotency key already used: {0}")]
     IdempotencyKeyConflict(String),
+    #[error("database error: {0}")]
+    Database(String),
 }
 
 /// Transaction types for wallet ledger.

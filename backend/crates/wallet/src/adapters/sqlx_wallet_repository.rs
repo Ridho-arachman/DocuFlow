@@ -1,10 +1,13 @@
 //! SQLx implementation of WalletRepository port.
-//! Uses SELECT ... FOR UPDATE for pessimistic locking (ADR 002 §1).
+//! Uses SELECT ... FOR UPDATE for pessimistic locking (ADR 002 §1). The lock is
+//! held for the whole mutation (ledger append + balance update) inside a single
+//! transaction, so concurrent debits cannot lose updates or drive the balance
+//! negative (ADR 002 §1, DATABASE.md §6).
 
 use crate::application::ports::WalletRepository;
 use crate::domain::{DomainError, Wallet};
 use async_trait::async_trait;
-use sqlx::{PgPool, Row};
+use sqlx::{postgres::Postgres, PgPool, Row, Transaction};
 use uuid::Uuid;
 
 /// SQLx-backed wallet repository.
@@ -20,6 +23,13 @@ impl SqlxWalletRepository {
 
 #[async_trait]
 impl WalletRepository for SqlxWalletRepository {
+    async fn begin_transaction(&self) -> Result<Transaction<'_, Postgres>, DomainError> {
+        self.pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))
+    }
+
     async fn find_by_user_id(&self, user_id: Uuid) -> Result<Option<Wallet>, DomainError> {
         let row = sqlx::query(
             "SELECT user_id, balance, version, updated_at FROM wallets WHERE user_id = $1",
@@ -40,20 +50,18 @@ impl WalletRepository for SqlxWalletRepository {
         }))
     }
 
-    async fn find_by_user_id_for_update(&self, user_id: Uuid) -> Result<Wallet, DomainError> {
-        // Use a transaction to ensure FOR UPDATE lock is held until commit.
-        // The caller is responsible for committing/rolling back the transaction.
-        let mut tx = self.pool.begin().await.map_err(|e| {
-            tracing::error!(error = %e, user_id = %user_id, "failed to begin transaction");
-            DomainError::WalletNotFound(user_id)
-        })?;
-
-        // SELECT ... FOR UPDATE locks the row until transaction ends.
+    /// Lock the wallet row with FOR UPDATE inside `tx`. The caller must commit
+    /// (or roll back) `tx` once the mutation is complete.
+    async fn lock_wallet_for_update(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        user_id: Uuid,
+    ) -> Result<Wallet, DomainError> {
         let row = sqlx::query(
             "SELECT user_id, balance, version, updated_at FROM wallets WHERE user_id = $1 FOR UPDATE",
         )
         .bind(user_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, user_id = %user_id, "failed to lock wallet row");
@@ -68,14 +76,6 @@ impl WalletRepository for SqlxWalletRepository {
                 updated_at: row.get("updated_at"),
             })
             .ok_or(DomainError::WalletNotFound(user_id))?;
-
-        // Commit immediately — the lock is held until this point.
-        // In production, you might want to extend the transaction scope to cover
-        // the entire use case (ledger append + balance update) in one transaction.
-        tx.commit().await.map_err(|e| {
-            tracing::error!(error = %e, user_id = %user_id, "failed to commit transaction");
-            DomainError::WalletNotFound(user_id)
-        })?;
 
         Ok(wallet)
     }
@@ -98,9 +98,13 @@ impl WalletRepository for SqlxWalletRepository {
         Ok(())
     }
 
-    async fn update_balance(&self, wallet: &Wallet) -> Result<(), DomainError> {
-        // Note: caller must already hold FOR UPDATE lock (via find_by_user_id_for_update).
-        // This method assumes the lock is still held in the current transaction.
+    /// Update wallet balance inside `tx` (caller already holds FOR UPDATE lock).
+    async fn update_balance(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        wallet: &Wallet,
+    ) -> Result<(), DomainError> {
+        // Note: caller must hold FOR UPDATE lock (see lock_wallet_for_update).
         sqlx::query(
             "UPDATE wallets SET balance = $1, version = $2, updated_at = $3 WHERE user_id = $4",
         )
@@ -108,7 +112,7 @@ impl WalletRepository for SqlxWalletRepository {
         .bind(wallet.version)
         .bind(wallet.updated_at)
         .bind(wallet.user_id)
-        .execute(&self.pool)
+        .execute(&mut **tx)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, user_id = %wallet.user_id, "failed to update wallet balance");

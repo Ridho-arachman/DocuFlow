@@ -324,9 +324,12 @@ dependencies = [
 name = "docuflow-common"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "http",
  "prometheus-client",
+ "serde_json",
+ "sha2",
  "sqlx",
  "thiserror",
  "tokio",
@@ -360,6 +363,11 @@ dependencies = [
 [[package]]
 name = "docuflow-job"
 version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "docuflow-notification"
@@ -368,6 +376,11 @@ version = "0.1.0"
 [[package]]
 name = "docuflow-processing"
 version = "0.1.0"
+dependencies = [
+ "sqlx",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "docuflow-wallet"

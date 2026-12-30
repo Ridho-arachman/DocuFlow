@@ -4,6 +4,7 @@
 
 pub mod config;
 pub mod health;
+pub mod idempotency;
 pub mod metrics;
 pub mod tracing;
 

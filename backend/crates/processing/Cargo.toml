@@ -5,3 +5,9 @@ edition.workspace = true
 
 # Skeleton crate (T-010): use cases land per TASKS.md; deps added with them.
 [dependencies]
+
+[dev-dependencies]
+# Migration tests (T-030): apply processing_db migrations against real PostgreSQL 16.
+sqlx = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+uuid = { workspace = true, features = ["v4"] }

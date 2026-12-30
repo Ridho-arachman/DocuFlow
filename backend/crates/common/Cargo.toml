@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 axum.workspace = true
+async-trait.workspace = true
 thiserror.workspace = true
 tracing-subscriber.workspace = true
 prometheus-client.workspace = true
@@ -15,3 +16,9 @@ tower-http = { workspace = true, features = ["trace"] }
 tracing.workspace = true
 uuid.workspace = true
 http.workspace = true
+# sha2 is already an approved workspace dependency (used by docuflow-identity).
+# Needed here for the idempotency request-body fingerprint (SHA-256 hex).
+sha2.workspace = true
+# serde_json is already an approved workspace dependency (used by docuflow-wallet).
+# Needed here to decode/encode the JSONB response_body column.
+serde_json.workspace = true

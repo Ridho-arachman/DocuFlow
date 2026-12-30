@@ -1,10 +1,12 @@
 //! SQLx implementation of LedgerRepository port.
-//! Append-only ledger with dedup guard (T-021, ADR 006).
+//! Append-only ledger with dedup guard (T-021, ADR 006). Appends happen inside
+//! the caller's transaction so the ledger append + wallet balance update are
+//! atomic (ADR 002 §1, DATABASE.md §6).
 
 use crate::application::ports::LedgerRepository;
 use crate::domain::{DomainError, LedgerEntry, TransactionType};
 use async_trait::async_trait;
-use sqlx::{PgPool, Row};
+use sqlx::{postgres::Postgres, PgPool, Row, Transaction};
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -21,10 +23,15 @@ impl SqlxLedgerRepository {
 
 #[async_trait]
 impl LedgerRepository for SqlxLedgerRepository {
-    async fn append(&self, entry: &LedgerEntry) -> Result<(), DomainError> {
-        // INSERT into wallet_ledger.
-        // The dedup trigger (T-021) will insert into wallet_ledger_dedup and
-        // reject duplicates with unique_violation (SQLSTATE 23505).
+    /// Append a new ledger entry inside `tx`.
+    ///
+    /// The dedup trigger (T-021) will insert into wallet_ledger_dedup and
+    /// reject duplicates with unique_violation (SQLSTATE 23505).
+    async fn append(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        entry: &LedgerEntry,
+    ) -> Result<(), DomainError> {
         sqlx::query(
             "INSERT INTO wallet_ledger (id, user_id, amount, transaction_type, reference_id, created_at)
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -35,7 +42,7 @@ impl LedgerRepository for SqlxLedgerRepository {
         .bind(entry.transaction_type.as_str())
         .bind(&entry.reference_id)
         .bind(entry.created_at)
-        .execute(&self.pool)
+        .execute(&mut **tx)
         .await
         .map_err(|e| {
             // Check for unique violation (23505) from dedup trigger
