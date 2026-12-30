@@ -139,11 +139,123 @@ impl InternalWalletClient for FakeWalletClient {
     }
 }
 
+/// Split a SQL script into individual statements (honoring comments, string
+/// literals, identifiers, and dollar-quoted bodies).
 fn split_sql(sql: &str) -> Vec<String> {
-    sql.split(';')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect()
+    let bytes = sql.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::with_capacity(sql.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' => {
+                cur.push('\'');
+                i += 1;
+                while i < bytes.len() {
+                    let d = bytes[i];
+                    cur.push(d as char);
+                    i += 1;
+                    if d == b'\'' {
+                        if i < bytes.len() && bytes[i] == b'\'' {
+                            cur.push('\'');
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            b'"' => {
+                cur.push('"');
+                i += 1;
+                while i < bytes.len() {
+                    let d = bytes[i];
+                    cur.push(d as char);
+                    i += 1;
+                    if d == b'"' {
+                        break;
+                    }
+                }
+            }
+            b'-' if sql[i..].starts_with("--") => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if sql[i..].starts_with("/*") => {
+                i += 2;
+                let mut depth = 1;
+                while i < bytes.len() && depth > 0 {
+                    if sql[i..].starts_with("/*") {
+                        depth += 1;
+                        i += 2;
+                    } else if sql[i..].starts_with("*/") {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'$' => {
+                let mut j = i + 1;
+                while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'$' {
+                    let tag = &sql[i..=j];
+                    cur.push_str(tag);
+                    i = j + 1;
+                    match sql[i..].find(tag) {
+                        Some(pos) => {
+                            cur.push_str(&sql[i..i + pos]);
+                            cur.push_str(tag);
+                            i += pos + tag.len();
+                        }
+                        None => {
+                            cur.push_str(&sql[i..]);
+                            i = bytes.len();
+                        }
+                    }
+                } else {
+                    cur.push('$');
+                    i += 1;
+                }
+            }
+            b';' => {
+                let stmt = cur.trim();
+                if !stmt.is_empty() {
+                    out.push(stmt.to_string());
+                }
+                cur.clear();
+                i += 1;
+            }
+            _ => {
+                let ch = sql[i..].chars().next().expect("valid utf-8");
+                cur.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    let stmt = cur.trim();
+    if !stmt.is_empty() {
+        out.push(stmt.to_string());
+    }
+    out
+}
+
+#[test]
+fn split_sql_respects_quoted_semicolons_comments_and_dollar_quotes() {
+    let sql = "-- line comment; with semicolon\n\
+               CREATE TABLE t (a TEXT DEFAULT 'x;y', b TEXT DEFAULT 'it''s;ok');\n\
+               COMMENT ON COLUMN t.a IS 'TTL expiry; key treated as new request after this';\n\
+               /* block; comment */\n\
+               CREATE FUNCTION f() RETURNS void AS $$ BEGIN PERFORM 1; END; $$ LANGUAGE plpgsql;";
+    let stmts = split_sql(sql);
+    assert_eq!(stmts.len(), 3, "statements: {stmts:#?}");
+    assert!(stmts[0].contains("'x;y'") && stmts[0].contains("'it''s;ok'"));
+    assert!(stmts[1].contains("'TTL expiry; key treated as new request after this'"));
+    assert!(stmts[2].contains("PERFORM 1; END;"));
 }
 
 async fn apply_migrations(pool: &PgPool) {
@@ -254,7 +366,7 @@ async fn confirm_charges_exactly_once() {
         .objects
         .write()
         .unwrap()
-        .insert(skey.clone(), b"data".to_vec());
+        .insert(skey.clone(), vec![b'd'; 1000]);
     let out = confirm
         .execute(ConfirmJobInput {
             job_id: job.id,

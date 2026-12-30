@@ -294,28 +294,38 @@ mod tests {
             routing_key: &str,
             body: &[u8],
         ) -> Result<(), PublisherError> {
+            if self.fail.load(Ordering::SeqCst) {
+                return Err(PublisherError::Rabbitmq("boom".to_string()));
+            }
             self.publishes.lock().unwrap().push((
                 exchange.to_string(),
                 routing_key.to_string(),
                 body.to_vec(),
             ));
-            if self.fail.load(Ordering::SeqCst) {
-                Err(PublisherError::Rabbitmq("boom".to_string()))
-            } else {
-                Ok(())
-            }
+            Ok(())
         }
     }
 
     async fn test_pool() -> Option<(PgPool, String)> {
+        use sqlx::Connection;
+        use std::str::FromStr;
+
         let url = std::env::var("DOCUFLOW_TEST_DATABASE_URL").ok()?;
         let schema = format!("t034_{}", Uuid::new_v4().as_simple());
-        let pool = sqlx::PgPool::connect(&url).await.ok()?;
+        let mut conn = sqlx::PgConnection::connect(&url).await.ok()?;
         // Create an isolated schema per test.
         let create_schema = format!("CREATE SCHEMA IF NOT EXISTS {schema}");
-        sqlx::query(&create_schema).execute(&pool).await.ok()?;
-        // Apply job migrations (jobs + outbox_events), schema-qualified so
-        // pooled connections (which don't share SET search_path) resolve them.
+        sqlx::query(&create_schema).execute(&mut conn).await.ok()?;
+        // Every pooled connection resolves unqualified names in the test schema.
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(5)
+            .connect_with(
+                sqlx::postgres::PgConnectOptions::from_str(&url)
+                    .ok()?
+                    .options([("search_path", schema.as_str())]),
+            )
+            .await
+            .ok()?;
         let mut paths: Vec<_> =
             std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/job"))
                 .expect("read migrations dir")
@@ -330,19 +340,121 @@ mod tests {
         paths.sort();
         for path in paths {
             let sql = std::fs::read_to_string(&path).unwrap();
-            for stmt in sql.split(';') {
+            for stmt in split_sql_statements(&sql) {
                 let stmt = stmt.trim();
                 if stmt.is_empty() {
                     continue;
                 }
-                // Qualify table names with the test schema.
-                let stmt = stmt
-                    .replace("outbox_events", &format!("{schema}.outbox_events"))
-                    .replace("jobs ", &format!("{schema}.jobs "));
-                sqlx::query(&stmt).execute(&pool).await.ok()?;
+                sqlx::query(stmt).execute(&pool).await.ok()?;
             }
         }
         Some((pool, schema))
+    }
+
+    /// Split a SQL script into individual statements (honoring comments, string
+    /// literals, identifiers, and dollar-quoted bodies).
+    fn split_sql_statements(sql: &str) -> Vec<String> {
+        let bytes = sql.as_bytes();
+        let mut out: Vec<String> = Vec::new();
+        let mut cur = String::with_capacity(sql.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\'' => {
+                    cur.push('\'');
+                    i += 1;
+                    while i < bytes.len() {
+                        let d = bytes[i];
+                        cur.push(d as char);
+                        i += 1;
+                        if d == b'\'' {
+                            if i < bytes.len() && bytes[i] == b'\'' {
+                                cur.push('\'');
+                                i += 1;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+                b'"' => {
+                    cur.push('"');
+                    i += 1;
+                    while i < bytes.len() {
+                        let d = bytes[i];
+                        cur.push(d as char);
+                        i += 1;
+                        if d == b'"' {
+                            break;
+                        }
+                    }
+                }
+                b'-' if sql[i..].starts_with("--") => {
+                    while i < bytes.len() && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                }
+                b'/' if sql[i..].starts_with("/*") => {
+                    i += 2;
+                    let mut depth = 1;
+                    while i < bytes.len() && depth > 0 {
+                        if sql[i..].starts_with("/*") {
+                            depth += 1;
+                            i += 2;
+                        } else if sql[i..].starts_with("*/") {
+                            depth -= 1;
+                            i += 2;
+                        } else {
+                            i += 1;
+                        }
+                    }
+                }
+                b'$' => {
+                    let mut j = i + 1;
+                    while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_')
+                    {
+                        j += 1;
+                    }
+                    if j < bytes.len() && bytes[j] == b'$' {
+                        let tag = &sql[i..=j];
+                        cur.push_str(tag);
+                        i = j + 1;
+                        match sql[i..].find(tag) {
+                            Some(pos) => {
+                                cur.push_str(&sql[i..i + pos]);
+                                cur.push_str(tag);
+                                i += pos + tag.len();
+                            }
+                            None => {
+                                cur.push_str(&sql[i..]);
+                                i = bytes.len();
+                            }
+                        }
+                    } else {
+                        cur.push('$');
+                        i += 1;
+                    }
+                }
+                b';' => {
+                    let stmt = cur.trim();
+                    if !stmt.is_empty() {
+                        out.push(stmt.to_string());
+                    }
+                    cur.clear();
+                    i += 1;
+                }
+                _ => {
+                    let ch = sql[i..].chars().next().expect("valid utf-8");
+                    cur.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+        }
+        let stmt = cur.trim();
+        if !stmt.is_empty() {
+            out.push(stmt.to_string());
+        }
+        out
     }
 
     async fn insert_pending(

@@ -186,7 +186,7 @@ async fn fresh_idempotency_db() -> Option<(PgPool, String)> {
     for path in paths {
         let sql = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-        for stmt in sql.split(';') {
+        for stmt in split_sql_statements(&sql) {
             let stmt = stmt.trim();
             if stmt.is_empty() {
                 continue;
@@ -214,6 +214,111 @@ async fn teardown(pool: &PgPool, schema: &str) {
     let _ = conn
         .execute(format!("DROP SCHEMA IF EXISTS {schema} CASCADE").as_str())
         .await;
+}
+
+/// Split a SQL script into individual statements (honoring comments, string
+/// literals, identifiers, and dollar-quoted bodies).
+fn split_sql_statements(sql: &str) -> Vec<String> {
+    let bytes = sql.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::with_capacity(sql.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' => {
+                cur.push('\'');
+                i += 1;
+                while i < bytes.len() {
+                    let d = bytes[i];
+                    cur.push(d as char);
+                    i += 1;
+                    if d == b'\'' {
+                        if i < bytes.len() && bytes[i] == b'\'' {
+                            cur.push('\'');
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            b'"' => {
+                cur.push('"');
+                i += 1;
+                while i < bytes.len() {
+                    let d = bytes[i];
+                    cur.push(d as char);
+                    i += 1;
+                    if d == b'"' {
+                        break;
+                    }
+                }
+            }
+            b'-' if sql[i..].starts_with("--") => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if sql[i..].starts_with("/*") => {
+                i += 2;
+                let mut depth = 1;
+                while i < bytes.len() && depth > 0 {
+                    if sql[i..].starts_with("/*") {
+                        depth += 1;
+                        i += 2;
+                    } else if sql[i..].starts_with("*/") {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'$' => {
+                let mut j = i + 1;
+                while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'$' {
+                    let tag = &sql[i..=j];
+                    cur.push_str(tag);
+                    i = j + 1;
+                    match sql[i..].find(tag) {
+                        Some(pos) => {
+                            cur.push_str(&sql[i..i + pos]);
+                            cur.push_str(tag);
+                            i += pos + tag.len();
+                        }
+                        None => {
+                            cur.push_str(&sql[i..]);
+                            i = bytes.len();
+                        }
+                    }
+                } else {
+                    cur.push('$');
+                    i += 1;
+                }
+            }
+            b';' => {
+                let stmt = cur.trim();
+                if !stmt.is_empty() {
+                    out.push(stmt.to_string());
+                }
+                cur.clear();
+                i += 1;
+            }
+            _ => {
+                let ch = sql[i..].chars().next().expect("valid utf-8");
+                cur.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    let stmt = cur.trim();
+    if !stmt.is_empty() {
+        out.push(stmt.to_string());
+    }
+    out
 }
 
 /// Count idempotency_keys rows for a scope.
