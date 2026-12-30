@@ -2,6 +2,7 @@
 //! T-036 worker core.
 
 use crate::application::ports::{JobStatusPort, ObjectStoragePort, ProcessedMessagesPort};
+use crate::domain::validation::{validate_file, ValidationConfig};
 use crate::domain::{OperationCode, ProcessResult};
 use async_trait::async_trait;
 use image::ImageFormat;
@@ -31,6 +32,8 @@ pub struct ProcessJobInput {
     pub job_id: Uuid,
     pub user_id: Uuid,
     pub operation_code: String,
+    /// Declared MIME type from the client (for magic-byte validation, T-037).
+    pub declared_mime_type: String,
     /// MinIO raw-uploads object key (server-generated UUID).
     pub source_object_key: String,
 }
@@ -56,6 +59,7 @@ pub enum UseCaseError {
     JobService(String),
     Database(String),
     Processing(String),
+    Validation(String),
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -69,6 +73,8 @@ pub struct ProcessJob {
     /// S3 bucket names.
     pub raw_bucket: String,
     pub processed_bucket: String,
+    /// File validation configuration (T-037).
+    pub validation_config: ValidationConfig,
 }
 
 #[async_trait]
@@ -97,7 +103,16 @@ impl ProcessJobUseCase for ProcessJob {
             .await
             .map_err(|e| UseCaseError::Storage(e.to_string()))?;
 
-        // 3. Process according to operation_code.
+        // 3. Validate file: magic bytes, MIME allowlist, size/dimension caps (T-037).
+        validate_file(
+            &raw_bytes,
+            &input.declared_mime_type,
+            &input.operation_code,
+            &self.validation_config,
+        )
+        .map_err(|e| UseCaseError::Validation(e.to_string()))?;
+
+        // 4. Process according to operation_code.
         let operation = OperationCode::from_code(&input.operation_code)
             .ok_or_else(|| UseCaseError::UnsupportedOperation(input.operation_code.clone()))?;
         let result = match operation {

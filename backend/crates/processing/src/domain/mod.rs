@@ -1,5 +1,7 @@
-//! Pure domain rules for processing: operation codes, result types.
+//! Pure domain rules for processing: operation codes, result types, file validation.
 //! Zero I/O, zero framework imports (CODE_STYLE.md §2).
+
+pub mod validation;
 
 use serde::{Deserialize, Serialize};
 

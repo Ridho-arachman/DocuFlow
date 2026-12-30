@@ -13,6 +13,7 @@ use docuflow_processing::application::use_cases::{ProcessJob, ProcessJobUseCase}
 use docuflow_processing::application::ports::{
     JobStatusPort, ObjectStoragePort, ProcessedMessagesPort,
 };
+use docuflow_processing::domain::validation::ValidationConfig;
 use docuflow_common::adapters::rabbitmq::connect;
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
@@ -50,12 +51,21 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "raw-uploads".to_string());
     let processed_bucket = std::env::var("DOCUFLOW_S3_PROCESSED_BUCKET")
         .unwrap_or_else(|_| "processed-files".to_string());
+    let max_upload_bytes: u64 = std::env::var("DOCUFLOW_MAX_UPLOAD_BYTES")
+        .unwrap_or_else(|_| "100000000".to_string())
+        .parse()
+        .unwrap_or(100_000_000);
+    let validation_config = docuflow_processing::domain::validation::ValidationConfig {
+        max_upload_bytes,
+        ..Default::default()
+    };
     let process_job: Arc<dyn ProcessJobUseCase> = Arc::new(ProcessJob {
         processed_messages: Arc::clone(&processed_messages),
         storage: Arc::clone(&storage),
         job_status: Arc::clone(&job_status),
         raw_bucket,
         processed_bucket,
+        validation_config,
     });
 
     // ── RabbitMQ consumer (connect, declare topology, consume) ──────────

@@ -53,6 +53,11 @@ impl ProcessingConsumer {
                     .and_then(|v| v.as_str())
                     .ok_or("missing source_object_key")?
                     .to_string();
+                let declared_mime_type = payload
+                    .get("mime_type")
+                    .and_then(|v| v.as_str())
+                    .ok_or("missing mime_type")?
+                    .to_string();
 
                 let input = ProcessJobInput {
                     message_id,
@@ -60,6 +65,7 @@ impl ProcessingConsumer {
                     job_id,
                     user_id,
                     operation_code,
+                    declared_mime_type,
                     source_object_key,
                 };
 

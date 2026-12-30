@@ -196,6 +196,7 @@ fn make_process_job(
         job_status: job_client,
         raw_bucket: "raw-uploads".to_string(),
         processed_bucket: "processed-files".to_string(),
+        validation_config: docuflow_processing::domain::validation::ValidationConfig::default(),
     }
 }
 
@@ -264,6 +265,7 @@ struct JobParams {
     job_id: uuid::Uuid,
     user_id: uuid::Uuid,
     operation_code: String,
+    declared_mime_type: String,
     source_object_key: String,
     input_bytes: Vec<u8>,
 }
@@ -284,6 +286,7 @@ async fn process_job_with_fixtures(
                 job_id: params.job_id,
                 user_id: params.user_id,
                 operation_code: params.operation_code,
+                declared_mime_type: params.declared_mime_type,
                 source_object_key: params.source_object_key,
             },
         )
@@ -316,6 +319,7 @@ async fn process_job_img_to_webp_end_to_end() {
             job_id,
             user_id,
             operation_code: "IMG_TO_WEBP".to_string(),
+            declared_mime_type: "image/png".to_string(),
             source_object_key: source_key,
             input_bytes: input,
         },
@@ -366,6 +370,7 @@ async fn process_job_img_resize_end_to_end() {
             job_id,
             user_id,
             operation_code: "IMG_RESIZE".to_string(),
+            declared_mime_type: "image/png".to_string(),
             source_object_key: source_key,
             input_bytes: input,
         },
@@ -403,6 +408,7 @@ async fn process_job_pdf_compress_end_to_end() {
             job_id,
             user_id,
             operation_code: "PDF_COMPRESS".to_string(),
+            declared_mime_type: "application/pdf".to_string(),
             source_object_key: source_key,
             input_bytes: input,
         },
@@ -442,6 +448,7 @@ async fn process_job_pdf_merge_end_to_end() {
             job_id,
             user_id,
             operation_code: "PDF_MERGE".to_string(),
+            declared_mime_type: "application/pdf".to_string(),
             source_object_key: source_key,
             input_bytes: input,
         },
@@ -485,6 +492,7 @@ async fn process_job_duplicate_message_skipped() {
                 job_id,
                 user_id,
                 operation_code: "IMG_TO_WEBP".to_string(),
+                declared_mime_type: "image/png".to_string(),
                 source_object_key: source_key.clone(),
             },
         )
@@ -503,6 +511,7 @@ async fn process_job_duplicate_message_skipped() {
                 job_id,
                 user_id,
                 operation_code: "IMG_TO_WEBP".to_string(),
+                declared_mime_type: "image/png".to_string(),
                 source_object_key: source_key,
             },
         )
@@ -541,7 +550,8 @@ async fn process_job_unsupported_operation_rejected() {
                 consumer_name: "docuflow-worker".to_string(),
                 job_id,
                 user_id,
-                operation_code: "BOGUS_OP".to_string(),
+                operation_code: "IMG_TO_WEBP".to_string(),
+                declared_mime_type: "text/plain".to_string(),
                 source_object_key: "raw-uploads/test.png".to_string(),
             },
         )
@@ -550,7 +560,7 @@ async fn process_job_unsupported_operation_rejected() {
 
     assert!(matches!(
         err,
-        docuflow_processing::application::use_cases::UseCaseError::UnsupportedOperation(_)
+        docuflow_processing::application::use_cases::UseCaseError::Validation(_)
     ));
     assert_eq!(job_client.succeeded_count(), 0);
     assert_eq!(job_client.failed_count(), 0);
