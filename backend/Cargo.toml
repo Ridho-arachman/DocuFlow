@@ -50,3 +50,5 @@ tower = "0.5"
 http = "1"
 home = "=0.5.5"
 idna_adapter = "=1.1.0"
+image = { version = "0.25", features = ["webp"] }
+lopdf = "0.29"

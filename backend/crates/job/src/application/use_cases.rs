@@ -4,9 +4,10 @@
 use crate::application::ports::{
     DebitResult, InternalWalletClient, JobRepository, WalletClientError,
 };
-use crate::domain::{Job, JobStatus};
+use crate::domain::{Job, JobStatus, JobStatusMachine};
 use async_trait::async_trait;
 use docuflow_common::adapters::s3::ObjectStoragePort;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -286,6 +287,106 @@ impl ConfirmJobUseCase for ConfirmJob {
         }
     }
 }
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// MarkJobSucceeded / MarkJobFailed (internal API used by processing worker)
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+#[async_trait]
+pub trait MarkJobSucceededUseCase: Send + Sync {
+    async fn execute(
+        &self,
+        input: MarkJobSucceededInput,
+    ) -> Result<MarkJobSucceededOutput, UseCaseError>;
+}
+
+#[async_trait]
+pub trait MarkJobFailedUseCase: Send + Sync {
+    async fn execute(&self, input: MarkJobFailedInput)
+        -> Result<MarkJobFailedOutput, UseCaseError>;
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MarkJobSucceededInput {
+    pub job_id: Uuid,
+    pub result_object_key: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MarkJobSucceededOutput {
+    pub job_id: Uuid,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MarkJobFailedInput {
+    pub job_id: Uuid,
+    pub failure_code: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MarkJobFailedOutput {
+    pub job_id: Uuid,
+    pub status: String,
+    pub failure_code: String,
+}
+
+pub struct MarkJobSucceeded {
+    pub jobs: Arc<dyn JobRepository>,
+}
+
+#[async_trait]
+impl MarkJobSucceededUseCase for MarkJobSucceeded {
+    async fn execute(
+        &self,
+        input: MarkJobSucceededInput,
+    ) -> Result<MarkJobSucceededOutput, UseCaseError> {
+        self.jobs
+            .set_result(input.job_id, input.result_object_key)
+            .await
+            .map_err(|e| UseCaseError::Database(format!("mark_succeeded failed: {e}")))?;
+        Ok(MarkJobSucceededOutput {
+            job_id: input.job_id,
+            status: JobStatus::Succeeded.as_str().to_string(),
+        })
+    }
+}
+
+pub struct MarkJobFailed {
+    pub jobs: Arc<dyn JobRepository>,
+}
+
+#[async_trait]
+impl MarkJobFailedUseCase for MarkJobFailed {
+    async fn execute(
+        &self,
+        input: MarkJobFailedInput,
+    ) -> Result<MarkJobFailedOutput, UseCaseError> {
+        // Load current job to validate transition (must be PROCESSING or QUEUED).
+        let current = self
+            .jobs
+            .find_by_id(input.job_id)
+            .await
+            .map_err(|e| UseCaseError::Database(format!("job lookup failed: {e}")))?;
+        let current = current.ok_or(UseCaseError::JobNotFound)?;
+        let machine = JobStatusMachine;
+        machine
+            .transition(current.status, JobStatus::Failed)
+            .map_err(|_| UseCaseError::InvalidTransition)?;
+
+        self.jobs
+            .update_status(input.job_id, JobStatus::Failed, Some(&input.failure_code))
+            .await
+            .map_err(|e| UseCaseError::Database(format!("mark_failed failed: {e}")))?;
+        Ok(MarkJobFailedOutput {
+            job_id: input.job_id,
+            status: JobStatus::Failed.as_str().to_string(),
+            failure_code: input.failure_code,
+        })
+    }
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// GetJob
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // GetJob

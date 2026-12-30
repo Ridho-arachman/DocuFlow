@@ -14,8 +14,12 @@ use docuflow_job::adapters::{
     sqlx_job_repository::SqlxJobRepository,
 };
 use docuflow_job::application::ports::{InternalWalletClient, JobRepository};
-use docuflow_job::application::use_cases::{ConfirmJob, GetJob, InitJob};
-use docuflow_job::application::use_cases::{ConfirmJobUseCase, GetJobUseCase, InitJobUseCase};
+use docuflow_job::application::use_cases::{
+    ConfirmJob, GetJob, InitJob, MarkJobFailed, MarkJobSucceeded,
+};
+use docuflow_job::application::use_cases::{
+    ConfirmJobUseCase, GetJobUseCase, InitJobUseCase, MarkJobFailedUseCase, MarkJobSucceededUseCase,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -87,6 +91,9 @@ async fn main() -> anyhow::Result<()> {
         secret: jwt_secret.into_bytes(),
     });
 
+    let internal_token = std::env::var("DOCUFLOW_INTERNAL_TOKEN")
+        .map_err(|_| anyhow::anyhow!("DOCUFLOW_INTERNAL_TOKEN not set"))?;
+
     let init_job: Arc<dyn InitJobUseCase> = Arc::new(InitJob {
         jobs: Arc::clone(&jobs),
         wallet: Arc::clone(&wallet),
@@ -98,14 +105,25 @@ async fn main() -> anyhow::Result<()> {
         wallet: Arc::clone(&wallet),
         storage: Arc::clone(&storage),
     });
-    let get_job: Arc<dyn GetJobUseCase> = Arc::new(GetJob { jobs });
+    let get_job: Arc<dyn GetJobUseCase> = Arc::new(GetJob {
+        jobs: Arc::clone(&jobs),
+    });
+    let mark_succeeded: Arc<dyn MarkJobSucceededUseCase> = Arc::new(MarkJobSucceeded {
+        jobs: Arc::clone(&jobs),
+    });
+    let mark_failed: Arc<dyn MarkJobFailedUseCase> = Arc::new(MarkJobFailed {
+        jobs: Arc::clone(&jobs),
+    });
 
     // ── Axum state + router ─────────────────────────────────────────────
     let state = AppState {
         init_job,
         confirm_job,
         get_job,
+        mark_succeeded,
+        mark_failed,
         jwt,
+        internal_token,
         idempotency_store,
         max_upload_bytes,
     };

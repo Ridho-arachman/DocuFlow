@@ -5,11 +5,11 @@
 use crate::adapters::http::auth::{auth_middleware, AuthUser, JwtConfig};
 use crate::application::use_cases::{
     ConfirmJobInput, ConfirmJobUseCase, GetJobInput, GetJobUseCase, InitJobInput, InitJobUseCase,
-    UseCaseError,
+    MarkJobFailedUseCase, MarkJobSucceededUseCase, UseCaseError,
 };
 use axum::{
     extract::{Path, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -51,7 +51,10 @@ pub struct AppState {
     pub init_job: Arc<dyn InitJobUseCase>,
     pub confirm_job: Arc<dyn ConfirmJobUseCase>,
     pub get_job: Arc<dyn GetJobUseCase>,
+    pub mark_succeeded: Arc<dyn MarkJobSucceededUseCase>,
+    pub mark_failed: Arc<dyn MarkJobFailedUseCase>,
     pub jwt: Arc<JwtConfig>,
+    pub internal_token: String,
     pub idempotency_store: Arc<dyn IdempotencyStore>,
     pub max_upload_bytes: i64,
 }
@@ -139,6 +142,17 @@ impl ErrorBody {
             code: code.into(),
             message: message.into(),
         }
+    }
+}
+
+/// Require a valid `X-Internal-Token` header (internal service-to-service auth).
+fn require_internal_token(headers: &HeaderMap, expected: &str) -> Result<(), StatusCode> {
+    let token = headers
+        .get(header::HeaderName::from_static("x-internal-token"))
+        .and_then(|v| v.to_str().ok());
+    match token {
+        Some(t) if t == expected => Ok(()),
+        _ => Err(StatusCode::UNAUTHORIZED),
     }
 }
 
@@ -290,6 +304,72 @@ pub async fn get_job(
     Ok(Json(JobResponse::from(dto)).into_response())
 }
 
+/// POST /internal/v1/jobs/{job_id}/result — processing worker marks job succeeded.
+pub async fn job_result(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(job_id_str): Path<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> Result<Response, StatusCode> {
+    require_internal_token(&headers, &state.internal_token)?;
+    let job_id = Uuid::parse_str(&job_id_str).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let result_object_key = payload
+        .get("result_object_key")
+        .and_then(|v| v.as_str())
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .to_string();
+    let output = match state
+        .mark_succeeded
+        .execute(crate::application::use_cases::MarkJobSucceededInput {
+            job_id,
+            result_object_key,
+        })
+        .await
+    {
+        Ok(o) => o,
+        Err(e) => {
+            let (status, body) = use_case_error_to_response(&e);
+            return Ok(error_response(status, body.code, body.message));
+        }
+    };
+    Ok(Json(output).into_response())
+}
+
+/// POST /internal/v1/jobs/{job_id}/fail — processing worker marks job failed.
+pub async fn job_fail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(job_id_str): Path<String>,
+    Json(payload): Json<serde_json::Value>,
+) -> Result<Response, StatusCode> {
+    require_internal_token(&headers, &state.internal_token)?;
+    let job_id = Uuid::parse_str(&job_id_str).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let failure_code = payload
+        .get("failure_code")
+        .and_then(|v| v.as_str())
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .to_string();
+    let output = match state
+        .mark_failed
+        .execute(crate::application::use_cases::MarkJobFailedInput {
+            job_id,
+            failure_code,
+        })
+        .await
+    {
+        Ok(o) => o,
+        Err(e) => {
+            let (status, body) = use_case_error_to_response(&e);
+            return Ok(error_response(status, body.code, body.message));
+        }
+    };
+    Ok(Json(output).into_response())
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Router
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Router
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -300,10 +380,14 @@ pub async fn get_job(
 /// also sets the trusted `IdempotencyScope`). `confirm` is additionally
 /// wrapped by the idempotency middleware (T-023): replay returns the cached
 /// response; same key + different body ⇒ `409 IDEMPOTENCY_KEY_REUSED`.
+///
+/// `/internal/v1/jobs/*` routes are internal service-to-service endpoints
+/// protected by `X-Internal-Token` (checked in handlers).
 pub fn router(state: AppState) -> Router {
     let idempotency_state = state.idempotency_store.clone();
 
-    Router::new()
+    // Public job routes (require JWT auth).
+    let public = Router::new()
         .route("/v1/:platform/jobs/init", post(init))
         .route("/v1/:platform/jobs/:job_id/confirm", post(confirm))
         .route_layer(middleware::from_fn_with_state(
@@ -315,5 +399,16 @@ pub fn router(state: AppState) -> Router {
             Arc::clone(&state.jwt),
             auth_middleware,
         ))
+        .with_state(state.clone());
+
+    // Internal service-to-service routes (protected by X-Internal-Token in handlers).
+    let internal = Router::new()
+        .route("/internal/v1/jobs/:job_id/result", post(job_result))
+        .route("/internal/v1/jobs/:job_id/fail", post(job_fail))
+        .with_state(state.clone());
+
+    Router::new()
+        .merge(public)
+        .merge(internal)
         .with_state(state)
 }

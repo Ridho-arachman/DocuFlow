@@ -17,6 +17,7 @@
 //!
 //! Zero business logic — infra transport only (CODE_STYLE §2).
 
+use futures::future::BoxFuture;
 use futures::StreamExt;
 use lapin::{
     options::{BasicPublishOptions, ExchangeDeclareOptions, QueueBindOptions, QueueDeclareOptions},
@@ -241,13 +242,13 @@ pub async fn set_prefetch(channel: &Channel, count: u16) -> lapin::Result<()> {
 
 /// A consumer that processes messages from the main queue, applying retry/DLQ
 /// on failure and emitting `JobFailed` when exhausted.
-pub struct JobConsumer<H: FnMut(Value) -> Result<(), String> + Send> {
+pub struct JobConsumer<H: FnMut(Value) -> BoxFuture<'static, Result<(), String>> + Send> {
     channel: Channel,
     handler: H,
     prefetch: u16,
 }
 
-impl<H: FnMut(Value) -> Result<(), String> + Send> JobConsumer<H> {
+impl<H: FnMut(Value) -> BoxFuture<'static, Result<(), String>> + Send> JobConsumer<H> {
     pub fn new(channel: Channel, handler: H, prefetch: u16) -> Self {
         Self {
             channel,
@@ -291,7 +292,7 @@ impl<H: FnMut(Value) -> Result<(), String> + Send> JobConsumer<H> {
             let payload: Value = serde_json::from_slice(&delivery.data).unwrap_or(Value::Null);
 
             let handler = &mut self.handler;
-            match handler(payload.clone()) {
+            match handler(payload.clone()).await {
                 Ok(()) => {
                     delivery
                         .ack(lapin::options::BasicAckOptions::default())
