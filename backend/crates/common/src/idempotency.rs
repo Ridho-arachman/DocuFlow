@@ -417,8 +417,7 @@ impl IdempotencyStore for SqlxIdempotencyStore {
                     if active >= MAX_ACTIVE_KEYS_PER_USER as i64 {
                         tx.commit().await?;
                         return Err(StoreError::Capacity(format!(
-                            "user {} has too many active idempotency keys (limit {})",
-                            user_id, MAX_ACTIVE_KEYS_PER_USER
+                            "user {user_id} has too many active idempotency keys (limit {MAX_ACTIVE_KEYS_PER_USER})"
                         )));
                     }
 
