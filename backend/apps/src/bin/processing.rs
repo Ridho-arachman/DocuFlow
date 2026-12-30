@@ -4,14 +4,14 @@
 
 use docuflow_common::{config::Config, tracing as docuflow_tracing};
 use docuflow_processing::adapters::{
-    job_client::JobClient,
+    job_client::{JobClient, WalletRefundClient},
     rabbitmq_consumer::ProcessingConsumer,
     s3_client::S3ObjectStorage,
     sqlx_processed_messages::SqlxProcessedMessages,
 };
 use docuflow_processing::application::use_cases::{ProcessJob, ProcessJobUseCase};
 use docuflow_processing::application::ports::{
-    JobStatusPort, ObjectStoragePort, ProcessedMessagesPort,
+    JobStatusPort, ObjectStoragePort, ProcessedMessagesPort, WalletRefundPort,
 };
 use docuflow_processing::domain::validation::ValidationConfig;
 use docuflow_common::adapters::rabbitmq::connect;
@@ -46,6 +46,9 @@ async fn main() -> anyhow::Result<()> {
     // ── Job internal HTTP client (processing → job, API.md §10) ─────────
     let job_status: Arc<dyn JobStatusPort> = Arc::new(JobClient::from_env()?);
 
+    // ── Wallet refund internal client (processing → wallet, API.md §10) ──
+    let wallet_refund: Arc<dyn WalletRefundPort> = Arc::new(WalletRefundClient::from_env()?);
+
     // ── ProcessJob use case ─────────────────────────────────────────────
     let raw_bucket = std::env::var("DOCUFLOW_S3_RAW_BUCKET")
         .unwrap_or_else(|_| "raw-uploads".to_string());
@@ -63,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
         processed_messages: Arc::clone(&processed_messages),
         storage: Arc::clone(&storage),
         job_status: Arc::clone(&job_status),
+        wallet_refund: Arc::clone(&wallet_refund),
         raw_bucket,
         processed_bucket,
         validation_config,

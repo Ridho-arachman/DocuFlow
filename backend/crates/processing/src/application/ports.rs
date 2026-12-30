@@ -68,6 +68,13 @@ pub struct JobFailed {
     pub failure_code: String,
 }
 
+/// Result of refunding a job (POST /internal/v1/refund).
+#[derive(Debug, Clone)]
+pub struct JobRefunded {
+    pub job_id: Uuid,
+    pub balance: i64,
+}
+
 /// Port: job service internal API (API.md §10 internal endpoints).
 #[async_trait]
 pub trait JobStatusPort: Send + Sync {
@@ -84,6 +91,18 @@ pub trait JobStatusPort: Send + Sync {
         job_id: Uuid,
         failure_code: String,
     ) -> Result<JobFailed, DomainError>;
+}
+
+/// Port: wallet refund (POST /internal/v1/refund).
+#[async_trait]
+pub trait WalletRefundPort: Send + Sync {
+    /// Refund job_id credits via wallet service (idempotent by job_id).
+    async fn refund(
+        &self,
+        job_id: Uuid,
+        user_id: Uuid,
+        amount: i64,
+    ) -> Result<JobRefunded, DomainError>;
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

@@ -1,7 +1,9 @@
 //! ProcessJob use case: consume → dedupe → download → process → upload → status.
-//! T-036 worker core.
+//! T-036/T-038 worker core with failure path (refund exactly once).
 
-use crate::application::ports::{JobStatusPort, ObjectStoragePort, ProcessedMessagesPort};
+use crate::application::ports::{
+    JobStatusPort, ObjectStoragePort, ProcessedMessagesPort, WalletRefundPort,
+};
 use crate::domain::validation::{validate_file, ValidationConfig};
 use crate::domain::{OperationCode, ProcessResult};
 use async_trait::async_trait;
@@ -10,18 +12,22 @@ use std::io::Cursor;
 use std::sync::Arc;
 use uuid::Uuid;
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Use-case trait (object-safe for the worker loop)
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 #[async_trait]
 pub trait ProcessJobUseCase: Send + Sync {
     async fn execute(&self, input: ProcessJobInput) -> Result<ProcessJobOutput, UseCaseError>;
+    async fn execute_processing(
+        &self,
+        input: ProcessJobInput,
+    ) -> Result<ProcessJobOutput, UseCaseError>;
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Input / output DTOs
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 #[derive(Clone, Debug)]
 pub struct ProcessJobInput {
@@ -34,6 +40,8 @@ pub struct ProcessJobInput {
     pub operation_code: String,
     /// Declared MIME type from the client (for magic-byte validation, T-037).
     pub declared_mime_type: String,
+    /// Credits charged at confirm time (for refund on failure, T-038).
+    pub credits_charged: i64,
     /// MinIO raw-uploads object key (server-generated UUID).
     pub source_object_key: String,
 }
@@ -47,9 +55,9 @@ pub struct ProcessJobOutput {
     pub skipped_duplicate: bool,
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Use-case errors
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 #[derive(Debug)]
 pub enum UseCaseError {
@@ -62,14 +70,30 @@ pub enum UseCaseError {
     Validation(String),
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+impl UseCaseError {
+    /// Failure code mapped to ERROR_STATES.md for the job's failure_code field.
+    fn failure_code(&self) -> &'static str {
+        match self {
+            UseCaseError::DuplicateMessage => "DUPLICATE_MESSAGE",
+            UseCaseError::UnsupportedOperation(_) => "UNSUPPORTED_OPERATION",
+            UseCaseError::Storage(_) => "STORAGE_UNAVAILABLE",
+            UseCaseError::JobService(_) => "SERVICE_UNAVAILABLE",
+            UseCaseError::Database(_) => "INTERNAL_ERROR",
+            UseCaseError::Processing(_) => "PROCESSING_ERROR",
+            UseCaseError::Validation(_) => "UNSUPPORTED_CONTENT",
+        }
+    }
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // ProcessJob
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 pub struct ProcessJob {
     pub processed_messages: Arc<dyn ProcessedMessagesPort>,
     pub storage: Arc<dyn ObjectStoragePort>,
     pub job_status: Arc<dyn JobStatusPort>,
+    pub wallet_refund: Arc<dyn WalletRefundPort>,
     /// S3 bucket names.
     pub raw_bucket: String,
     pub processed_bucket: String,
@@ -80,6 +104,33 @@ pub struct ProcessJob {
 #[async_trait]
 impl ProcessJobUseCase for ProcessJob {
     async fn execute(&self, input: ProcessJobInput) -> Result<ProcessJobOutput, UseCaseError> {
+        let result = self.execute_processing(input.clone()).await;
+
+        match result {
+            Ok(output) => Ok(output),
+            Err(e) => {
+                // Permanent or transient failure: mark job FAILED + refund (idempotent,
+                // safe to call multiple times on retries — ledger dedup ensures exactly one
+                // REFUND per job_id).
+                let failure_code = e.failure_code().to_string();
+                let _ = self
+                    .job_status
+                    .mark_failed(input.job_id, failure_code.clone())
+                    .await;
+                let _ = self
+                    .wallet_refund
+                    .refund(input.job_id, input.user_id, input.credits_charged)
+                    .await;
+                Err(e)
+            }
+        }
+    }
+
+    /// Core processing logic: dedupe → download → validate → process → upload → mark succeeded.
+    async fn execute_processing(
+        &self,
+        input: ProcessJobInput,
+    ) -> Result<ProcessJobOutput, UseCaseError> {
         // 1. Dedupe via processed_messages.
         let is_new = self
             .processed_messages
@@ -123,7 +174,7 @@ impl ProcessJobUseCase for ProcessJob {
         };
         let result = result.map_err(|e| UseCaseError::Processing(e.to_string()))?;
 
-        // 4. Upload result to processed-files bucket.
+        // 5. Upload result to processed-files bucket.
         self.storage
             .put_object(
                 &self.processed_bucket,
@@ -134,7 +185,7 @@ impl ProcessJobUseCase for ProcessJob {
             .await
             .map_err(|e| UseCaseError::Storage(e.to_string()))?;
 
-        // 5. Mark job succeeded via internal job API.
+        // 6. Mark job succeeded via internal job API.
         self.job_status
             .mark_succeeded(input.job_id, result.result_object_key.clone())
             .await
@@ -150,9 +201,9 @@ impl ProcessJobUseCase for ProcessJob {
     }
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Processing operations
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 /// PNG/JPG → WebP (IMG_TO_WEBP, 1 credit).
 pub fn process_image_to_webp(input: &[u8]) -> Result<ProcessResult, String> {

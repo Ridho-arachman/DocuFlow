@@ -58,6 +58,10 @@ impl ProcessingConsumer {
                     .and_then(|v| v.as_str())
                     .ok_or("missing mime_type")?
                     .to_string();
+                let credits_charged: i64 = payload
+                    .get("credits_charged")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
 
                 let input = ProcessJobInput {
                     message_id,
@@ -66,6 +70,7 @@ impl ProcessingConsumer {
                     user_id,
                     operation_code,
                     declared_mime_type,
+                    credits_charged,
                     source_object_key,
                 };
 

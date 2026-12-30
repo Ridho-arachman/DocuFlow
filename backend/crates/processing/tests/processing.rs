@@ -2,7 +2,7 @@
 //! Tests processing functions directly + ProcessJob use case with fakes.
 
 use docuflow_processing::application::ports::{
-    JobStatusPort, ObjectStoragePort, ProcessedMessagesPort,
+    JobStatusPort, ObjectStoragePort, ProcessedMessagesPort, WalletRefundPort,
 };
 use docuflow_processing::application::use_cases::{ProcessJob, ProcessJobUseCase};
 use std::collections::HashMap;
@@ -117,6 +117,7 @@ impl FakeStorage {
 struct FakeJobClient {
     succeeded: Mutex<Vec<(uuid::Uuid, String)>>, // (job_id, result_object_key)
     failed: Mutex<Vec<(uuid::Uuid, String)>>,    // (job_id, failure_code)
+    refunded: Mutex<Vec<(uuid::Uuid, uuid::Uuid, i64)>>, // (job_id, user_id, amount)
 }
 
 #[async_trait::async_trait]
@@ -159,11 +160,34 @@ impl JobStatusPort for FakeJobClient {
     }
 }
 
+#[async_trait::async_trait]
+impl WalletRefundPort for FakeJobClient {
+    async fn refund(
+        &self,
+        job_id: uuid::Uuid,
+        user_id: uuid::Uuid,
+        amount: i64,
+    ) -> Result<
+        docuflow_processing::application::ports::JobRefunded,
+        docuflow_processing::application::ports::DomainError,
+    > {
+        self.refunded
+            .lock()
+            .unwrap()
+            .push((job_id, user_id, amount));
+        Ok(docuflow_processing::application::ports::JobRefunded {
+            job_id,
+            balance: amount,
+        })
+    }
+}
+
 impl FakeJobClient {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             succeeded: Mutex::new(Vec::new()),
             failed: Mutex::new(Vec::new()),
+            refunded: Mutex::new(Vec::new()),
         })
     }
 
@@ -173,6 +197,10 @@ impl FakeJobClient {
 
     fn failed_count(&self) -> usize {
         self.failed.lock().unwrap().len()
+    }
+
+    fn refunded_count(&self) -> usize {
+        self.refunded.lock().unwrap().len()
     }
 }
 
@@ -189,11 +217,13 @@ fn make_process_job(
     storage: Arc<FakeStorage>,
     job_client: Arc<FakeJobClient>,
     processed_messages: Arc<FakeProcessedMessages>,
+    wallet_refund: Arc<FakeJobClient>,
 ) -> ProcessJob {
     ProcessJob {
         processed_messages,
         storage,
-        job_status: job_client,
+        job_status: job_client.clone(),
+        wallet_refund,
         raw_bucket: "raw-uploads".to_string(),
         processed_bucket: "processed-files".to_string(),
         validation_config: docuflow_processing::domain::validation::ValidationConfig::default(),
@@ -268,6 +298,7 @@ struct JobParams {
     declared_mime_type: String,
     source_object_key: String,
     input_bytes: Vec<u8>,
+    credits_charged: i64,
 }
 
 async fn process_job_with_fixtures(
@@ -288,6 +319,7 @@ async fn process_job_with_fixtures(
                 operation_code: params.operation_code,
                 declared_mime_type: params.declared_mime_type,
                 source_object_key: params.source_object_key,
+                credits_charged: params.credits_charged,
             },
         )
         .await
@@ -303,6 +335,7 @@ async fn process_job_img_to_webp_end_to_end() {
         Arc::clone(&storage),
         Arc::clone(&job_client),
         processed_messages,
+        Arc::clone(&job_client),
     );
 
     let input = load_fixture("sample.png");
@@ -322,6 +355,7 @@ async fn process_job_img_to_webp_end_to_end() {
             declared_mime_type: "image/png".to_string(),
             source_object_key: source_key,
             input_bytes: input,
+            credits_charged: 1,
         },
     )
     .await;
@@ -354,6 +388,7 @@ async fn process_job_img_resize_end_to_end() {
         Arc::clone(&storage),
         Arc::clone(&job_client),
         processed_messages,
+        Arc::clone(&job_client),
     );
 
     let input = load_fixture("sample.png");
@@ -373,6 +408,7 @@ async fn process_job_img_resize_end_to_end() {
             declared_mime_type: "image/png".to_string(),
             source_object_key: source_key,
             input_bytes: input,
+            credits_charged: 1,
         },
     )
     .await;
@@ -392,6 +428,7 @@ async fn process_job_pdf_compress_end_to_end() {
         Arc::clone(&storage),
         Arc::clone(&job_client),
         processed_messages,
+        Arc::clone(&job_client),
     );
 
     let input = load_fixture("sample.pdf");
@@ -411,6 +448,7 @@ async fn process_job_pdf_compress_end_to_end() {
             declared_mime_type: "application/pdf".to_string(),
             source_object_key: source_key,
             input_bytes: input,
+            credits_charged: 3,
         },
     )
     .await;
@@ -432,6 +470,7 @@ async fn process_job_pdf_merge_end_to_end() {
         Arc::clone(&storage),
         Arc::clone(&job_client),
         processed_messages,
+        Arc::clone(&job_client),
     );
 
     let input = load_fixture("sample_multipage.pdf");
@@ -451,6 +490,7 @@ async fn process_job_pdf_merge_end_to_end() {
             declared_mime_type: "application/pdf".to_string(),
             source_object_key: source_key,
             input_bytes: input,
+            credits_charged: 5,
         },
     )
     .await;
@@ -472,6 +512,7 @@ async fn process_job_duplicate_message_skipped() {
         Arc::clone(&storage),
         Arc::clone(&job_client),
         processed_messages,
+        Arc::clone(&job_client),
     );
 
     let input = load_fixture("sample.png");
@@ -494,6 +535,7 @@ async fn process_job_duplicate_message_skipped() {
                 operation_code: "IMG_TO_WEBP".to_string(),
                 declared_mime_type: "image/png".to_string(),
                 source_object_key: source_key.clone(),
+                credits_charged: 1,
             },
         )
         .await
@@ -513,6 +555,7 @@ async fn process_job_duplicate_message_skipped() {
                 operation_code: "IMG_TO_WEBP".to_string(),
                 declared_mime_type: "image/png".to_string(),
                 source_object_key: source_key,
+                credits_charged: 1,
             },
         )
         .await
@@ -533,6 +576,7 @@ async fn process_job_unsupported_operation_rejected() {
         Arc::clone(&storage),
         Arc::clone(&job_client),
         processed_messages,
+        Arc::clone(&job_client),
     );
 
     let job_id = uuid::Uuid::new_v4();
@@ -553,6 +597,7 @@ async fn process_job_unsupported_operation_rejected() {
                 operation_code: "IMG_TO_WEBP".to_string(),
                 declared_mime_type: "text/plain".to_string(),
                 source_object_key: "raw-uploads/test.png".to_string(),
+                credits_charged: 1,
             },
         )
         .await
@@ -563,6 +608,7 @@ async fn process_job_unsupported_operation_rejected() {
         docuflow_processing::application::use_cases::UseCaseError::Validation(_)
     ));
     assert_eq!(job_client.succeeded_count(), 0);
-    assert_eq!(job_client.failed_count(), 0);
+    assert_eq!(job_client.failed_count(), 1);
+    assert_eq!(job_client.refunded_count(), 1);
     assert_eq!(storage.uploaded_count(), 0);
 }
