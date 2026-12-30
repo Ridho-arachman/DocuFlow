@@ -252,15 +252,16 @@ impl ConfirmJobUseCase for ConfirmJob {
 
         match debit_result {
             Ok(DebitResult { balance, .. }) => {
-                // Debit OK → QUEUED + outbox JobCreated (job_db transaction).
-                // Outbox insert is handled by the repository's update_status path;
-                // here we mark QUEUED. The outbox row is written by the repo.
+                let payload = serde_json::json!({
+                    "job_id": input.job_id,
+                    "user_id": input.user_id,
+                    "operation_code": job.operation_code,
+                    "credits_charged": cost,
+                });
                 self.jobs
-                    .update_status(input.job_id, JobStatus::Queued, None)
+                    .mark_queued_with_outbox(input.job_id, "JobCreated", &payload)
                     .await
-                    .map_err(|e| {
-                        UseCaseError::Database(format!("queued transition failed: {e}"))
-                    })?;
+                    .map_err(|e| UseCaseError::Database(format!("queued+outbox failed: {e}")))?;
                 Ok(ConfirmJobOutput {
                     job_id: input.job_id.to_string(),
                     status: JobStatus::Queued.as_str().to_string(),

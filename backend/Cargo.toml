@@ -24,6 +24,7 @@ aws-config = "1"
 aws-sdk-s3 = "1"
 axum = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "gzip"] }
+lapin = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tracing = "0.1"

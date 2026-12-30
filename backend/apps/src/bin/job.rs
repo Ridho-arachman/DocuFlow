@@ -10,12 +10,15 @@ use docuflow_common::{config::Config, health, metrics};
 use docuflow_job::adapters::{
     http::{router, AppState},
     internal_wallet_client::ReqwestWalletClient,
+    outbox_poller::{LapinOutboxPoller, LapinPublisher},
     sqlx_job_repository::SqlxJobRepository,
 };
 use docuflow_job::application::ports::{InternalWalletClient, JobRepository};
 use docuflow_job::application::use_cases::{ConfirmJob, GetJob, InitJob};
 use docuflow_job::application::use_cases::{ConfirmJobUseCase, GetJobUseCase, InitJobUseCase};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -49,6 +52,28 @@ async fn main() -> anyhow::Result<()> {
 
     // ── Wallet internal HTTP client (job → wallet, API.md §10) ──────────
     let wallet: Arc<dyn InternalWalletClient> = Arc::new(ReqwestWalletClient::from_env()?);
+
+    // ── Outbox poller (publish PENDING → RabbitMQ, mark PUBLISHED, T-034) ─
+    let rabbitmq_url = std::env::var("DOCUFLOW_RABBITMQ_URL")
+        .unwrap_or_else(|_| "amqp://docuflow:dev-only-change-me@rabbitmq:5672/%2f".to_string());
+    let publisher = LapinPublisher::connect(&rabbitmq_url, "docuflow.events").await?;
+    let poller: Arc<LapinOutboxPoller> = Arc::new(LapinOutboxPoller::new(
+        pool.clone(),
+        Arc::new(publisher),
+        "docuflow.events",
+    ));
+    let poll_shutdown = Arc::new(AtomicBool::new(false));
+    let poller_clone = Arc::clone(&poller);
+    let shutdown_clone = Arc::clone(&poll_shutdown);
+    tokio::spawn(async move {
+        let _ = docuflow_job::adapters::outbox_poller::poll_loop(
+            poller_clone.as_ref(),
+            Duration::from_secs(2),
+            shutdown_clone.as_ref(),
+        )
+        .await;
+        tracing::warn!(target: "outbox_poller", "poll loop exited");
+    });
 
     // ── Use cases ───────────────────────────────────────────────────────
     let max_upload_bytes: i64 = std::env::var("DOCUFLOW_MAX_UPLOAD_BYTES")
@@ -102,8 +127,9 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(addr = %addr, "job service listening");
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
+        .with_graceful_shutdown(async move {
             tokio::signal::ctrl_c().await.ok();
+            poll_shutdown.store(true, Ordering::SeqCst);
         })
         .await?;
 

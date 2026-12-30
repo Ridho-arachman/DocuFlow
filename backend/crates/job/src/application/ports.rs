@@ -4,6 +4,7 @@
 use crate::domain::{Job, JobStatus};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -36,6 +37,24 @@ pub trait JobRepository: Send + Sync {
 
     /// Set the processed result object key and mark succeeded.
     async fn set_result(&self, job_id: Uuid, result_object_key: String) -> Result<(), DomainError>;
+
+    /// Insert an outbox event row (caller commits it in its transaction).
+    async fn insert_outbox_event(
+        &self,
+        aggregate_type: &str,
+        aggregate_id: Uuid,
+        event_type: &str,
+        payload: &Value,
+    ) -> Result<(), DomainError>;
+
+    /// Atomically mark a job `QUEUED` and insert an outbox event in one
+    /// job_db transaction (DATABASE.md §6).
+    async fn mark_queued_with_outbox(
+        &self,
+        job_id: Uuid,
+        event_type: &str,
+        payload: &Value,
+    ) -> Result<(), DomainError>;
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

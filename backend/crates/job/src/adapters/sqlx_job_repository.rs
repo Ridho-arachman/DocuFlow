@@ -4,6 +4,7 @@ use crate::application::ports::{DomainError, JobRepository};
 use crate::domain::{Job, JobStatus, JobStatusMachine};
 use async_trait::async_trait;
 use chrono::Utc;
+use serde_json::Value;
 use sqlx::{postgres::Postgres, PgPool, Row};
 use uuid::Uuid;
 
@@ -140,6 +141,77 @@ impl JobRepository for SqlxJobRepository {
         .execute(&self.pool)
         .await
         .map_err(|e| DomainError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn insert_outbox_event(
+        &self,
+        aggregate_type: &str,
+        aggregate_id: Uuid,
+        event_type: &str,
+        payload: &Value,
+    ) -> Result<(), DomainError> {
+        sqlx::query(
+        "INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status)
+         VALUES ($1, $2, $3, $4, $5, 'PENDING')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(aggregate_type)
+    .bind(aggregate_id)
+    .bind(event_type)
+    .bind(payload)
+    .execute(&self.pool)
+    .await
+    .map_err(|e| DomainError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn mark_queued_with_outbox(
+        &self,
+        job_id: Uuid,
+        event_type: &str,
+        payload: &Value,
+    ) -> Result<(), DomainError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        // QUEUED transition (current must be DEBITING — validated by state machine).
+        let current = sqlx::query("SELECT status FROM jobs WHERE id = $1 FOR UPDATE")
+            .bind(job_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        let current = current.ok_or(DomainError::JobNotFound(job_id))?;
+        let status_str: String = current.get("status");
+        let machine = JobStatusMachine;
+        machine
+            .transition(
+                JobStatus::from_code(&status_str).expect("valid status"),
+                JobStatus::Queued,
+            )
+            .map_err(|_| DomainError::InvalidTransition(format!("{status_str} → QUEUED")))?;
+        sqlx::query("UPDATE jobs SET status = 'QUEUED', updated_at = $1 WHERE id = $2")
+            .bind(Utc::now())
+            .bind(job_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
+        sqlx::query(
+        "INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status)
+         VALUES ($1, 'JOB', $2, $3, $4, 'PENDING')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(job_id)
+    .bind(event_type)
+    .bind(payload)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| DomainError::Database(e.to_string()))?;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Database(e.to_string()))?;
         Ok(())
     }
 }

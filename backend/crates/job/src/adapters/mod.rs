@@ -3,6 +3,7 @@
 
 pub mod http;
 pub mod internal_wallet_client;
+pub mod outbox_poller;
 pub mod sqlx_job_repository;
 
 pub use http::handlers::{router, AppState};
