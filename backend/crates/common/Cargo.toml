@@ -4,8 +4,13 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-axum.workspace = true
+aws-config.workspace = true
+aws-sdk-s3.workspace = true
+anyhow.workspace = true
 async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+axum.workspace = true
 thiserror.workspace = true
 tracing-subscriber.workspace = true
 prometheus-client.workspace = true

@@ -3,10 +3,25 @@ name = "docuflow-job"
 version.workspace = true
 edition.workspace = true
 
-# Skeleton crate (T-010): use cases land per TASKS.md; deps added with them.
+# T-031/T-033: S3 adapter + job endpoints. Deps added with their tasks.
 [dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+chrono.workspace = true
+docuflow-common = { path = "../common" }
+http.workspace = true
+reqwest.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+hmac.workspace = true
+base64.workspace = true
 
 [dev-dependencies]
 # Migration tests (T-030): apply job_db migrations against real PostgreSQL 16.

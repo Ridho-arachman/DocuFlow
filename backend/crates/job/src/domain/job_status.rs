@@ -51,7 +51,7 @@ impl JobStatus {
     }
 
     /// Parse from database string representation.
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn from_code(s: &str) -> Option<Self> {
         match s {
             "CREATED" => Some(JobStatus::Created),
             "UPLOAD_PENDING" => Some(JobStatus::UploadPending),
@@ -99,7 +99,11 @@ pub struct JobStatusMachine;
 impl JobStatusMachine {
     /// Validate a status transition. Returns `Ok(to)` when allowed,
     /// `Err(StateMachineError)` otherwise.
-    pub fn transition(&self, from: JobStatus, to: JobStatus) -> Result<JobStatus, StateMachineError> {
+    pub fn transition(
+        &self,
+        from: JobStatus,
+        to: JobStatus,
+    ) -> Result<JobStatus, StateMachineError> {
         if from.is_terminal() {
             return Err(StateMachineError::FromTerminal(from));
         }
@@ -123,9 +127,10 @@ impl JobStatusMachine {
             JobStatus::Debiting => matches!(to, JobStatus::Queued | JobStatus::Failed),
             JobStatus::Queued => matches!(to, JobStatus::Processing),
             JobStatus::Processing => matches!(to, JobStatus::Succeeded | JobStatus::Failed),
-            JobStatus::Succeeded | JobStatus::Failed | JobStatus::Cancelled | JobStatus::Expired => {
-                false
-            }
+            JobStatus::Succeeded
+            | JobStatus::Failed
+            | JobStatus::Cancelled
+            | JobStatus::Expired => false,
         }
     }
 }
@@ -141,7 +146,9 @@ mod tests {
     #[test]
     fn created_to_upload_pending_is_valid() {
         let m = machine();
-        assert!(m.transition(JobStatus::Created, JobStatus::UploadPending).is_ok());
+        assert!(m
+            .transition(JobStatus::Created, JobStatus::UploadPending)
+            .is_ok());
     }
 
     #[test]
@@ -199,7 +206,9 @@ mod tests {
     #[test]
     fn queued_to_processing_is_valid() {
         let m = machine();
-        assert!(m.transition(JobStatus::Queued, JobStatus::Processing).is_ok());
+        assert!(m
+            .transition(JobStatus::Queued, JobStatus::Processing)
+            .is_ok());
     }
 
     #[test]
@@ -225,9 +234,7 @@ mod tests {
     #[test]
     fn created_to_queued_is_rejected() {
         let m = machine();
-        assert!(m
-            .transition(JobStatus::Created, JobStatus::Queued)
-            .is_err());
+        assert!(m.transition(JobStatus::Created, JobStatus::Queued).is_err());
     }
 
     #[test]
@@ -340,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn as_str_and_from_str_roundtrip() {
+    fn as_str_and_from_code_roundtrip() {
         for status in [
             JobStatus::Created,
             JobStatus::UploadPending,
@@ -354,11 +361,11 @@ mod tests {
             JobStatus::Expired,
         ] {
             assert_eq!(
-                JobStatus::from_str(status.as_str()).unwrap(),
+                JobStatus::from_code(status.as_str()).unwrap(),
                 status,
                 "roundtrip failed for {status:?}"
             );
         }
-        assert_eq!(JobStatus::from_str("BOGUS"), None);
+        assert_eq!(JobStatus::from_code("BOGUS"), None);
     }
 }

@@ -1,7 +1,7 @@
 //! Wallet application ports (traits). Owns the service-local transaction
 //! boundary; no HTTP/queue types in signatures (CODE_STYLE.md §2).
 
-use crate::domain::{DomainError, LedgerEntry, TransactionType, Wallet};
+use crate::domain::{DomainError, LedgerEntry, Tariff, TransactionType, Wallet};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::{postgres::Postgres, Transaction};
@@ -125,6 +125,20 @@ pub struct CachedResponse {
     pub body: serde_json::Value,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+}
+
+/// Port: credit tariffs (PRD §4.1). Owned by wallet service; read by job
+/// service via `GET /internal/v1/tariffs`.
+#[async_trait]
+pub trait TariffRepository: Send + Sync {
+    /// Find a tariff by operation code.
+    async fn find_by_operation_code(
+        &self,
+        operation_code: &str,
+    ) -> Result<Option<Tariff>, DomainError>;
+
+    /// List all active tariffs.
+    async fn list_active(&self) -> Result<Vec<Tariff>, DomainError>;
 }
 
 /// Port: current time (injectable for testing).

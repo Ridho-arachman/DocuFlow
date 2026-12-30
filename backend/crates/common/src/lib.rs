@@ -2,6 +2,7 @@
 //! (ARCHITECTURE.md §2): config loading, health routes, tracing init, metrics.
 //! NO business logic and NO cross-service types belong here.
 
+pub mod adapters;
 pub mod config;
 pub mod health;
 pub mod idempotency;
