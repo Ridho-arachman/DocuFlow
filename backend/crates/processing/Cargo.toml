@@ -3,8 +3,24 @@ name = "docuflow-processing"
 version.workspace = true
 edition.workspace = true
 
-# Skeleton crate (T-010): use cases land per TASKS.md; deps added with them.
+# T-036: Worker core — consume → dedupe → download → process → upload → status.
+# Deps added with their tasks.
 [dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+docuflow-common = { path = "../common" }
+futures = "0.3"
+image.workspace = true
+lapin.workspace = true
+lopdf.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 # Migration tests (T-030): apply processing_db migrations against real PostgreSQL 16.

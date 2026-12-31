@@ -30,6 +30,10 @@ anyhow.workspace = true
 axum.workspace = true
 docuflow-common = { path = "../crates/common" }
 docuflow-identity = { path = "../crates/identity" }
+docuflow-wallet = { path = "../crates/wallet" }
+docuflow-job = { path = "../crates/job" }
+docuflow-processing = { path = "../crates/processing" }
+lapin.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tower.workspace = true

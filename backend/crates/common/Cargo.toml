@@ -4,8 +4,13 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-axum.workspace = true
+aws-config.workspace = true
+aws-sdk-s3.workspace = true
+anyhow.workspace = true
 async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+axum.workspace = true
 thiserror.workspace = true
 tracing-subscriber.workspace = true
 prometheus-client.workspace = true
@@ -16,6 +21,8 @@ tower-http = { workspace = true, features = ["trace"] }
 tracing.workspace = true
 uuid.workspace = true
 http.workspace = true
+lapin.workspace = true
+futures = "0.3"
 # sha2 is already an approved workspace dependency (used by docuflow-identity).
 # Needed here for the idempotency request-body fingerprint (SHA-256 hex).
 sha2.workspace = true

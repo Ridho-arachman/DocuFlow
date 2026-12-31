@@ -20,7 +20,11 @@ edition = "2021"
 
 [workspace.dependencies]
 anyhow = "1"
+aws-config = "1"
+aws-sdk-s3 = "1"
 axum = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip"] }
+lapin = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tracing = "0.1"
@@ -46,3 +50,5 @@ tower = "0.5"
 http = "1"
 home = "=0.5.5"
 idna_adapter = "=1.1.0"
+image = { version = "0.25", features = ["webp"] }
+lopdf = "0.48"
